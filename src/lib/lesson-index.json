@@ -1,0 +1,462 @@
+{
+  "weeks": [
+    [
+      [
+        "yQhTtdq_y9M",
+        "What is a (mathematical) model?",
+        "Mathematical_model"
+      ],
+      [
+        "oI3hZJqXJuc",
+        "The Main Ideas behind Probability Distributions",
+        "Probability_distribution"
+      ],
+      [
+        "_IgyaD7vOOA",
+        "Conditional Probabilities",
+        "Conditional_probability"
+      ],
+      [
+        "9wCnvr7Xw4E",
+        "Bayes' Theorem",
+        "Bayes%27_theorem"
+      ],
+      [
+        "HVXime0nQeI",
+        "K-nearest neighbors",
+        "K-nearest_neighbors_algorithm"
+      ],
+      [
+        "O2L2Uv9pdDA",
+        "Naive Bayes",
+        "Naive_Bayes_classifier"
+      ],
+      [
+        "ilUbD7EoQnk",
+        "Three (3) things to do when starting out in Data Science",
+        "Data_science"
+      ]
+    ],
+    [
+      [
+        "qBigTkBLU6g",
+        "Histograms",
+        "Histogram"
+      ],
+      [
+        "SzZ6GpcfoQY",
+        "Calculating the Mean, Variance and Standard Deviation",
+        "Variance"
+      ],
+      [
+        "fHLhBnmwUM0",
+        "Boxplots are Awesome",
+        "Box_plot"
+      ],
+      [
+        "IFKQLDmRK0Y",
+        "Quantiles and Percentiles",
+        "Quantile"
+      ],
+      [
+        "ecjN6Xpv6SE",
+        "Quantile Normalization",
+        "Quantile_normalization"
+      ],
+      [
+        "589nCGeWG1w",
+        "One-Hot, Label, Target and K-Fold Target Encoding",
+        "One-hot"
+      ],
+      [
+        "xZ_z8KWkhXE",
+        "Pearson's Correlation",
+        "Pearson_correlation_coefficient"
+      ]
+    ],
+    [
+      [
+        "aFDOzpTeg0s",
+        "The Essence of Linear Regression",
+        "Linear_regression"
+      ],
+      [
+        "PaFPbb66DxQ",
+        "The Main Ideas of Fitting a Line to Data (The Main Ideas of Least Squares and Linear Regression.)",
+        "Ordinary_least_squares"
+      ],
+      [
+        "7ArmBVF2dCs",
+        "Linear Regression",
+        "Linear_regression"
+      ],
+      [
+        "zITIFTsivN8",
+        "Multiple Regression",
+        "Linear_regression"
+      ],
+      [
+        "2AQKmw14mHM",
+        "R-squared",
+        "Coefficient_of_determination"
+      ],
+      [
+        "sDv4f4s2SB8",
+        "Gradient Descent, Step-by-Step",
+        "Gradient_descent"
+      ],
+      [
+        "vMh0zPT0tLI",
+        "Stochastic Gradient Descent",
+        "Stochastic_gradient_descent"
+      ]
+    ],
+    [
+      [
+        "_L39rN6gz7Y",
+        "Decision and Classification Trees",
+        "Decision_tree_learning"
+      ],
+      [
+        "wpNl-JwwplA",
+        "Decision Trees, Part 2 - Feature Selection and Missing Data",
+        "Feature_selection"
+      ],
+      [
+        "g9c66TUylZ4",
+        "Regression Trees",
+        "Decision_tree_learning"
+      ],
+      [
+        "D0efHEJsfHo",
+        "How to Prune Regression Trees",
+        "Decision_tree_pruning"
+      ],
+      [
+        "q90UDEgYqeI",
+        "Classification Trees in Python from Start to Finish",
+        "Decision_tree_learning"
+      ],
+      [
+        "YtebGVx-Fxw",
+        "Entropy (for data science) Clearly Explained",
+        "Entropy_(information_theory)"
+      ],
+      [
+        "eJIp_mgVLwE",
+        "Mutual Information",
+        "Mutual_information"
+      ]
+    ],
+    [
+      [
+        "fSytzGwwBVw",
+        "Cross Validation",
+        "Cross-validation_(statistics)"
+      ],
+      [
+        "EuBBz3bI-aA",
+        "Bias and Variance",
+        "Bias%E2%80%93variance_tradeoff"
+      ],
+      [
+        "Q81RR3yKn30",
+        "Regularization Part 1: Ridge (L2) Regression",
+        "Ridge_regression"
+      ],
+      [
+        "NGf0voTMlcs",
+        "Regularization Part 2: Lasso (L1) Regression",
+        "Lasso_(statistics)"
+      ],
+      [
+        "Xm2C_gTAl8c",
+        "Ridge vs Lasso Regression, Visualized",
+        "Regularization_(mathematics)"
+      ],
+      [
+        "1dKRdX9bfIo",
+        "Regularization Part 3: Elastic Net Regression",
+        "Elastic_net_regularization"
+      ],
+      [
+        "ctmNq7FgbvI",
+        "Ridge, Lasso and Elastic-Net Regression in R",
+        "Elastic_net_regularization"
+      ]
+    ],
+    [
+      [
+        "4b5d3muPQmA",
+        "K-means clustering",
+        "K-means_clustering"
+      ],
+      [
+        "7xHsRkOdVwo",
+        "Hierarchical Clustering",
+        "Hierarchical_clustering"
+      ],
+      [
+        "RDZUdRSDOok",
+        "Clustering with DBSCAN",
+        "DBSCAN"
+      ],
+      [
+        "oMtDyOn2TCc",
+        "Drawing and Interpreting Heatmaps",
+        "Heat_map"
+      ],
+      [
+        "NEaUSP4YerM",
+        "t-SNE",
+        "T-distributed_stochastic_neighbor_embedding"
+      ],
+      [
+        "eN0wFzBA4Sc",
+        "UMAP Dimension Reduction, Main Ideas",
+        "https://umap-learn.readthedocs.io/en/latest/how_umap_works.html"
+      ],
+      [
+        "e9U0QAFbfLI",
+        "Cosine Similarity",
+        "Cosine_similarity"
+      ]
+    ],
+    [
+      [
+        "J4Wdy0Wc_xQ",
+        "Random Forests Part 1 - Building, Using and Evaluating",
+        "Random_forest"
+      ],
+      [
+        "mIlw5j3WyVk",
+        "Random Forests Part 2: Missing data and clustering",
+        "Random_forest"
+      ],
+      [
+        "LsK-xG1cLYA",
+        "AdaBoost",
+        "AdaBoost"
+      ],
+      [
+        "3CC4N4z3GJc",
+        "Gradient Boost Part 1 (of 4): Regression Main Ideas",
+        "Gradient_boosting"
+      ],
+      [
+        "jxuNLH5dXCs",
+        "Gradient Boost Part 3 (of 4): Classification",
+        "Gradient_boosting"
+      ],
+      [
+        "OtD8wVaFm6E",
+        "XGBoost Part 1 (of 4): Regression",
+        "XGBoost"
+      ],
+      [
+        "8b1JEDvenQU",
+        "XGBoost Part 2 (of 4): Classification",
+        "XGBoost"
+      ]
+    ],
+    [
+      [
+        "Kdsp6soqA7o",
+        "The Confusion Matrix",
+        "Confusion_matrix"
+      ],
+      [
+        "vP06aMoz4v8",
+        "Sensitivity and Specificity",
+        "Sensitivity_and_specificity"
+      ],
+      [
+        "4jRBRDbJemM",
+        "ROC and AUC",
+        "Receiver_operating_characteristic"
+      ],
+      [
+        "qcvAqAH60Yw",
+        "ROC and AUC in R",
+        "Receiver_operating_characteristic"
+      ],
+      [
+        "Xz0x-8-cgaQ",
+        "Bootstrapping Main Ideas",
+        "Bootstrapping_(statistics)"
+      ],
+      [
+        "TqOeMYtOc1w",
+        "Confidence Intervals",
+        "Confidence_interval"
+      ],
+      [
+        "GrJP9FLV3FE",
+        "XGBoost in Python from Start to Finish",
+        "XGBoost"
+      ]
+    ]
+  ],
+  "extras": {
+    "3": [
+      "rzFX5NWojp0",
+      "The Normal Distribution, Clearly Explained!!!"
+    ],
+    "16": [
+      "qtaqvPAeEJY",
+      "Covariance, Clearly Explained!!!"
+    ],
+    "81": [
+      "FgakZw6K1QQ",
+      "StatQuest: Principal Component Analysis (PCA), Step-by-Step"
+    ],
+    "86": [
+      "Lsue2gEM9D0",
+      "StatQuest: PCA in Python"
+    ],
+    "127": [
+      "efR1C6CvhmE",
+      "Support Vector Machines Part 1 (of 3): Main Ideas!!!"
+    ],
+    "131": [
+      "yIYKR4sgzI8",
+      "StatQuest: Logistic Regression"
+    ],
+    "138": [
+      "Z-T0iJEXiwM",
+      "Reinforcement Learning: Essential Concepts"
+    ],
+    "141": [
+      "CqOfi41LfDw",
+      "The Essential Main Ideas of Neural Networks"
+    ],
+    "142": [
+      "IN2XmBhILt4",
+      "Neural Networks Pt. 2: Backpropagation Main Ideas"
+    ],
+    "aircAruvnKk": [
+      "aircAruvnKk",
+      "But what is a neural network? | Deep learning chapter 1"
+    ],
+    "i_LwzRVP7bg": [
+      "i_LwzRVP7bg",
+      "Machine Learning for Everybody – Full Course"
+    ],
+    "rfscVS0vtbw": [
+      "rfscVS0vtbw",
+      "Learn Python - Full Course for Beginners [Tutorial]"
+    ],
+    "HXV3zeQKqGY": [
+      "HXV3zeQKqGY",
+      "SQL Tutorial - Full Database Course for Beginners"
+    ],
+    "PkZNo7MFNFg": [
+      "PkZNo7MFNFg",
+      "Learn JavaScript - Full Course for Beginners"
+    ],
+    "WUvTyaaNkzM": [
+      "WUvTyaaNkzM",
+      "The essence of calculus"
+    ],
+    "fNk_zzaMoSs": [
+      "fNk_zzaMoSs",
+      "Vectors | Chapter 1, Essence of linear algebra"
+    ],
+    "ZM8ECpBuQYE": [
+      "ZM8ECpBuQYE",
+      "Motion in a Straight Line: Crash Course Physics #1"
+    ],
+    "b1t41Q3xRM8": [
+      "b1t41Q3xRM8",
+      "Physics - Basic Introduction"
+    ],
+    "NybHckSEQBI": [
+      "NybHckSEQBI",
+      "Algebra Basics: What Is Algebra? - Math Antics"
+    ],
+    "RBSGKlAvoiM": [
+      "RBSGKlAvoiM",
+      "Data Structures Easy to Advanced Course - Full Tutorial from a Google Engineer"
+    ],
+    "8mAITcNt710": [
+      "8mAITcNt710",
+      "Harvard CS50 – Full Computer Science University Course"
+    ],
+    "eIrMbAQSU34": [
+      "eIrMbAQSU34",
+      "Java Full Course for Beginners"
+    ],
+    "pQN-pnXPaVg": [
+      "pQN-pnXPaVg",
+      "HTML Full Course - Build a Website Tutorial"
+    ],
+    "KJgsSFOSQv0": [
+      "KJgsSFOSQv0",
+      "C Programming Tutorial for Beginners"
+    ],
+    "vLnPwxZdW4Y": [
+      "vLnPwxZdW4Y",
+      "C++ Tutorial for Beginners - Full Course"
+    ],
+    "OXGznpKZ_sA": [
+      "OXGznpKZ_sA",
+      "CSS Tutorial – Full Course for Beginners"
+    ],
+    "ua-CiDNNj30": [
+      "ua-CiDNNj30",
+      "Learn Data Science Tutorial - Full Course for Beginners"
+    ],
+    "zOjov-2OZ0E": [
+      "zOjov-2OZ0E",
+      "Introduction to Programming and Computer Science - Full Course"
+    ],
+    "kKKM8Y-u7ds": [
+      "kKKM8Y-u7ds",
+      "Newton's Laws: Crash Course Physics #5"
+    ],
+    "fo_pmp5rtzo": [
+      "fo_pmp5rtzo",
+      "Friction: Crash Course Physics #6"
+    ],
+    "w4QFJb9a8vo": [
+      "w4QFJb9a8vo",
+      "Work, Energy, and Power: Crash Course Physics #9"
+    ],
+    "Y-QOfc2XqOk": [
+      "Y-QOfc2XqOk",
+      "Collisions: Crash Course Physics #10"
+    ],
+    "fmXFWi-WfyU": [
+      "fmXFWi-WfyU",
+      "Rotational Motion: Crash Course Physics #11"
+    ],
+    "9Os0o3wzS_I": [
+      "9Os0o3wzS_I",
+      "Python Tutorial for Beginners 8: Functions"
+    ],
+    "ZDa-Z5JzLYM": [
+      "ZDa-Z5JzLYM",
+      "Python OOP Tutorial 1: Classes and Instances"
+    ],
+    "Uh2ebFW8OYM": [
+      "Uh2ebFW8OYM",
+      "Python Tutorial: File Objects - Reading and Writing to Files"
+    ],
+    "NIWwJbo-9_8": [
+      "NIWwJbo-9_8",
+      "Python Tutorial: Using Try/Except Blocks for Error Handling"
+    ],
+    "6iF8Xb7Z3wQ": [
+      "6iF8Xb7Z3wQ",
+      "Python Tutorial for Beginners 7: Loops and Iterations - For/While Loops"
+    ],
+    "W8KRzm-HUcc": [
+      "W8KRzm-HUcc",
+      "Python Tutorial for Beginners 4: Lists, Tuples, and Sets"
+    ],
+    "k9TUPpGqYTo": [
+      "k9TUPpGqYTo",
+      "Python Tutorial for Beginners 2: Strings - Working with Textual Data"
+    ]
+  }
+}

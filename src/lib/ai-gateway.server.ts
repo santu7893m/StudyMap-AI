@@ -1,0 +1,338 @@
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import { generateText } from "ai";
+
+/**
+ * Multi-provider, multi-key AI rotation.
+ *
+ * - Each provider is OpenAI-compatible.
+ * - Each provider env var can hold MULTIPLE keys, comma-separated:
+ *     GEMINI_API_KEY="key1,key2,key3"
+ * - On 429 / quota / 5xx errors, we automatically fall through to the
+ *   next key, then the next provider. Only fails if EVERYTHING is exhausted.
+ *
+ * To add a free Google account, just append its key to GEMINI_API_KEY:
+ *     existing_key,new_key
+ * To add a new provider entirely, set its env var (OPENAI_API_KEY,
+ * GROQ_API_KEY, OPENROUTER_API_KEY, MISTRAL_API_KEY, CEREBRAS_API_KEY).
+ */
+
+type ProviderConfig = {
+  name: string;
+  envVars: string[];
+  baseURL: string;
+  model: string;
+  /** Some providers want "Authorization: Bearer", default is that. */
+};
+
+// Order = preference. Gemini first because the user has Gemini keys.
+// Default order. Override at runtime with env vars:
+//   AI_PROVIDER_ORDER="groq,gemini,mistral"   (which providers + order)
+//   AI_MODEL_OVERRIDES="gemini=gemini-2.0-flash-exp;groq=llama-3.1-8b-instant"
+const DEFAULT_PROVIDERS: ProviderConfig[] = [
+  {
+    name: "openai",
+    envVars: ["OPENAI_API_KEY", "OPEN_AI_API_KEY"],
+    baseURL: "https://api.openai.com/v1",
+    model: "gpt-4o-mini",
+  },
+  {
+    name: "gemini",
+    envVars: ["GEMINI_API_KEY"],
+    baseURL: "https://generativelanguage.googleapis.com/v1beta/openai",
+    model: "gemini-2.5-flash",
+  },
+  {
+    name: "groq",
+    envVars: ["GROQ_API_KEY"],
+    baseURL: "https://api.groq.com/openai/v1",
+    model: "llama-3.3-70b-versatile",
+  },
+  {
+    name: "openrouter",
+    envVars: ["OPENROUTER_API_KEY"],
+    baseURL: "https://openrouter.ai/api/v1",
+    model: "meta-llama/llama-3.3-70b-instruct:free",
+  },
+  {
+    name: "mistral",
+    envVars: ["MISTRAL_API_KEY"],
+    baseURL: "https://api.mistral.ai/v1",
+    model: "mistral-small-latest",
+  },
+  {
+    name: "cerebras",
+    envVars: ["CEREBRAS_API_KEY"],
+    baseURL: "https://api.cerebras.ai/v1",
+    model: "llama-3.3-70b",
+  },
+];
+
+function getOrderedProviders(): ProviderConfig[] {
+  const orderRaw = process.env.AI_PROVIDER_ORDER?.trim();
+  const overridesRaw = process.env.AI_MODEL_OVERRIDES?.trim();
+
+  const overrides: Record<string, string> = {};
+  if (overridesRaw) {
+    for (const pair of overridesRaw.split(";")) {
+      const [k, v] = pair.split("=").map((s) => s?.trim());
+      if (k && v) overrides[k.toLowerCase()] = v;
+    }
+  }
+
+  const byName = new Map(DEFAULT_PROVIDERS.map((p) => [p.name, p]));
+  let ordered: ProviderConfig[];
+  if (orderRaw) {
+    const names = orderRaw
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    ordered = names.map((n) => byName.get(n)).filter((p): p is ProviderConfig => !!p);
+  } else {
+    ordered = [...DEFAULT_PROVIDERS];
+  }
+
+  const orderedNames = new Set(ordered.map((p) => p.name));
+  for (const provider of DEFAULT_PROVIDERS) {
+    const hasConfiguredKey = provider.envVars.some((envVar) => process.env[envVar]?.trim());
+    if (hasConfiguredKey && !orderedNames.has(provider.name)) {
+      ordered.push(provider);
+      orderedNames.add(provider.name);
+    }
+  }
+
+  return ordered.map((p) => ({ ...p, model: overrides[p.name] ?? p.model }));
+}
+
+type Attempt = { provider: string; baseURL: string; model: string; apiKey: string };
+
+function getAttempts(): Attempt[] {
+  const attempts: Attempt[] = [];
+  for (const p of getOrderedProviders()) {
+    for (const envVar of p.envVars) {
+      const raw = process.env[envVar];
+      if (!raw) continue;
+      const keys = raw
+        .split(",")
+        .map((k) => k.trim())
+        .filter(Boolean);
+      for (const apiKey of keys) {
+        attempts.push({ provider: p.name, baseURL: p.baseURL, model: p.model, apiKey });
+      }
+    }
+  }
+
+  return attempts;
+}
+
+export function atlasConfigured(){return Boolean(process.env.LOVABLE_API_KEY?.trim() || getAttempts().length)}
+function isRetriableError(err: unknown): boolean {
+  const msg = String((err as Error)?.message ?? err ?? "").toLowerCase();
+  // Try the next key/provider on rate limits, quota issues, auth issues
+  // (revoked/expired key), and transient server errors.
+  if (msg.includes("429")) return true;
+  if (msg.includes("rate limit")) return true;
+  if (msg.includes("quota")) return true;
+  if (msg.includes("exceeded")) return true;
+  if (msg.includes("resource_exhausted")) return true;
+  if (msg.includes("too many requests")) return true;
+  if (msg.includes("503") || msg.includes("502") || msg.includes("500")) return true;
+  if (msg.includes("overloaded")) return true;
+  if (msg.includes("unavailable")) return true;
+  // Bad/expired key — skip to next key
+  if (msg.includes("401") || msg.includes("403")) return true;
+  if (msg.includes("invalid api key") || msg.includes("api key not valid")) return true;
+  return false;
+}
+
+export type GenerateArgs = {
+  prompt?: string;
+  system?: string;
+  messages?: Array<{ role: "user" | "assistant" | "system"; content: string }>;
+};
+
+/**
+ * Run generateText across all configured providers/keys with automatic
+ * fallback on rate limits and transient failures.
+ */
+export async function generateTextWithFallback(args: GenerateArgs): Promise<{
+  text: string;
+  used: { provider: string; model: string };
+}> {
+  const attempts = getAttempts();
+  if (attempts.length === 0) {
+    throw new Error(
+      "Atlas is currently unavailable.",
+    );
+  }
+
+  const errors: string[] = [];
+
+  for (let i = 0; i < attempts.length; i++) {
+    const attempt = attempts[i];
+    try {
+      const provider = createOpenAICompatible({
+        name: attempt.provider,
+        baseURL: attempt.baseURL,
+        headers: { Authorization: `Bearer ${attempt.apiKey}` },
+      });
+
+      const model = provider(attempt.model);
+      const { text } = args.messages
+        ? await generateText({
+            model,
+            ...(args.system ? { system: args.system } : {}),
+            messages: args.messages,
+          })
+        : await generateText({
+            model,
+            ...(args.system ? { system: args.system } : {}),
+            prompt: args.prompt ?? "",
+          });
+
+      console.log(
+        `[ai] ✓ ${attempt.provider} (${attempt.model}) [attempt ${i + 1}/${attempts.length}]`,
+      );
+
+      return { text, used: { provider: attempt.provider, model: attempt.model } };
+    } catch (err) {
+      const retriable = isRetriableError(err);
+      console.warn(
+        `[ai] ✗ ${attempt.provider} (${attempt.model}) [attempt ${i + 1}/${attempts.length}] — ${retriable ? "rotating" : "non-retriable"}`,
+      );
+      errors.push(`${attempt.provider}`);
+      if (!retriable && i < attempts.length - 1) {
+        // Still try next provider even for non-retriable — user wants
+        // anything that works. Continue.
+        continue;
+      }
+      continue;
+    }
+  }
+
+  throw new Error(
+    `All ${attempts.length} AI provider attempts failed. Last errors: ${errors.slice(-3).join(" | ")}`,
+  );
+}
+
+/**
+ * Atlas chat — optimized for SPEED.
+ *
+ * Order:
+ *   1. Lovable AI Gateway → google/gemini-3-flash-preview (fastest, no key needed)
+ *   2. Groq llama-3.3-70b-versatile (if GROQ_API_KEY set, ultra-low latency)
+ *   3. generateTextWithFallback (full provider rotation safety net)
+ *
+ * Each attempt is wrapped in a 12s AbortController timeout so the worker
+ * never hangs — if a provider doesn't reply in time we rotate to the next.
+ */
+async function callOpenAICompatibleChat(opts: {
+  baseURL: string;
+  apiKey: string;
+  authHeaderName?: "Authorization" | "Lovable-API-Key";
+  model: string;
+  system?: string;
+  messages?: Array<{ role: string; content: string }>;
+  prompt?: string;
+  timeoutMs: number;
+}): Promise<string> {
+  const messages: Array<{ role: string; content: string }> = [];
+  if (opts.system) messages.push({ role: "system", content: opts.system });
+  if (opts.messages) messages.push(...opts.messages);
+  else if (opts.prompt) messages.push({ role: "user", content: opts.prompt });
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), opts.timeoutMs);
+  try {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (opts.authHeaderName === "Lovable-API-Key") {
+      headers["Lovable-API-Key"] = opts.apiKey;
+    } else {
+      headers["Authorization"] = `Bearer ${opts.apiKey}`;
+    }
+    const res = await fetch(`${opts.baseURL}/chat/completions`, {
+      method: "POST",
+      headers,
+      signal: controller.signal,
+      body: JSON.stringify({
+        model: opts.model,
+        messages,
+        temperature: 0.7,
+        max_tokens: 1024,
+        stream: false,
+      }),
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      throw new Error(`${res.status}: ${errText.slice(0, 300)}`);
+    }
+    const json = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string | null } }>;
+    };
+    const text = json.choices?.[0]?.message?.content?.trim() ?? "";
+    if (!text) throw new Error("empty content");
+    return text;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function generateAtlasReply(args: GenerateArgs): Promise<{
+  text: string;
+  used: { provider: string; model: string };
+}> {
+  const TIMEOUT_MS = 12000;
+
+  // 1. Lovable AI Gateway (Gemini 3 Flash) — fastest path, no user key needed
+  const lovableKey = process.env.LOVABLE_API_KEY?.trim();
+  if (lovableKey) {
+    const model = "google/gemini-3-flash-preview";
+    try {
+      const text = await callOpenAICompatibleChat({
+        baseURL: "https://ai.gateway.lovable.dev/v1",
+        apiKey: lovableKey,
+        authHeaderName: "Lovable-API-Key",
+        model,
+        system: args.system,
+        messages: args.messages,
+        prompt: args.prompt,
+        timeoutMs: TIMEOUT_MS,
+      });
+      console.log(`[ai] ✓ lovable-ai (${model})`);
+      return { text, used: { provider: "lovable-ai", model } };
+    } catch (err) {
+      console.warn(
+        `[ai] ✗ lovable-ai (${model}) failed, falling back`,
+      );
+    }
+  }
+
+  // 2. Groq (if configured) — extremely low latency
+  const groqRaw = process.env.GROQ_API_KEY?.trim();
+  if (groqRaw) {
+    const model = "llama-3.3-70b-versatile";
+    const keys = groqRaw
+      .split(",")
+      .map((k) => k.trim())
+      .filter(Boolean);
+    for (const apiKey of keys) {
+      try {
+        const text = await callOpenAICompatibleChat({
+          baseURL: "https://api.groq.com/openai/v1",
+          apiKey,
+          model,
+          system: args.system,
+          messages: args.messages,
+          prompt: args.prompt,
+          timeoutMs: TIMEOUT_MS,
+        });
+        console.log(`[ai] ✓ groq (${model})`);
+        return { text, used: { provider: "groq", model } };
+      } catch (err) {
+        console.warn(`[ai] ✗ groq (${model}) failed`);
+      }
+    }
+  }
+
+  // 3. Safety net — full provider rotation (Gemini direct / OpenAI / etc.)
+  return generateTextWithFallback(args);
+}

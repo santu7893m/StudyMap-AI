@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Disallow: /auth
+Disallow: /dashboard
+Disallow: /exam
+Disallow: /skill
+Disallow: /roadmap/
+Disallow: /learn/
+
+Sitemap: https://example.org/sitemap.xml
