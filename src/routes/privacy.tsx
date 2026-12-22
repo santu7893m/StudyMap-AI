@@ -67,13 +67,15 @@ function PrivacyPolicy() {
             <ul className="list-disc pl-5 space-y-2">
               <li>To provide, maintain, and improve our services (e.g., generating personalized study plans).</li>
               <li>To communicate with you, including sending password reset emails and responding to your inquiries.</li>
-              <li>To analyze usage patterns and improve the performance of our AI models.</li>
+              <li>To build study reports from your logged sessions and quiz reviews.</li>
               <li>To detect, prevent, and address technical issues or fraudulent activity.</li>
             </ul>
           </section>
 
           <section>
             <h2 className="text-xl font-semibold text-foreground mb-3">3. Data Security and Storage</h2>
+            <p className="mb-3">This browser stores reminder settings, resource ratings and replacements. Saved provider keys are encrypted for your account. Use Disconnect or Remove in the connection settings to clear them. Signing out keeps saved settings on this device.</p>
+            <p className="mb-3">When you connect a provider, relevant study content and credentials pass through our server to that provider. Resource lookups may share course and topic names with search providers or Wikipedia. Calendar files are imported separately and can be removed in your calendar.</p>
             <p>
               We utilize industry-standard security measures to protect your data. Your account information and generated roadmaps are stored in our secure database using Supabase, which enforces Row-Level Security (RLS) to ensure that you are the only person who can access your private data. We never share your roadmaps, chats, or progress with third parties for marketing purposes. You retain full ownership of the content you generate on StudyMap AI.
             </p>
@@ -82,7 +84,7 @@ function PrivacyPolicy() {
           <section>
             <h2 className="text-xl font-semibold text-foreground mb-3">4. Resource Fetching and External Links</h2>
             <p>
-              Our platform dynamically fetches external educational resources (such as YouTube videos and articles) to include in your roadmaps. We cache these resources to improve performance. While we strictly verify that these resources are free and come from trusted educational hosts, clicking on these links will direct you to third-party websites. We are not responsible for the privacy practices of those external sites.
+              StudyMap looks up educational videos and articles and caches selected public resources. Availability and pricing can change. External websites apply their own privacy practices.
             </p>
           </section>
 

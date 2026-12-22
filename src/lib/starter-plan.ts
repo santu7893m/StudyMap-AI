@@ -152,6 +152,11 @@ export function starterPlan(input: Input) {
   const project =
     extra.match(/TARGET PROJECT \/ OUTCOME: ([^\n]+)/)?.[1] || goal.trim();
   const tracks: Record<string, string[]> = {
+    accounting:["Accounting equation","Double-entry bookkeeping","Journal entries","Trial balance","Adjusting entries","Income statement","Balance sheet","Cash flow statement"],
+    spanish:["Spanish pronunciation","Greetings in Spanish","Spanish personal pronouns","Ser and estar","Spanish articles","Present tense conjugation","Spanish past tenses","Spanish conversation"],
+    astronomy:["Celestial sphere","Orbital mechanics","Solar system","Stellar spectra","Stellar evolution","Galaxies","Dark matter","Cosmology"],
+    java:["Java syntax","Control flow","Methods","Classes and objects","Inheritance","Exceptions","Collections","Java streams"],
+    economics:["Opportunity cost","Supply and demand","Price elasticity","Market structures","Gross domestic product","Inflation","Monetary policy","International trade"],
     python: [
       "Variables and expressions",
       "Conditions and loops",
@@ -264,6 +269,7 @@ export function starterPlan(input: Input) {
               .slice(0, 220)
           : focus[i % focus.length]
         : stage;
+      const subset=focus.slice(Math.floor(i*focus.length/input.weeks),Math.floor((i+1)*focus.length/input.weeks))
       return {
         name: "Week " + (i + 1) + " · " + theme,
         days: tasks.map((task, j) => ({
@@ -275,7 +281,7 @@ export function starterPlan(input: Input) {
               title:
                 input.skill +
                 " · " +
-                theme +
+                (subset.length>1?subset[j%subset.length]:theme) +
                 " · " +
                 [
                   "Set a target",
@@ -287,7 +293,7 @@ export function starterPlan(input: Input) {
                   "Review",
                 ][j],
               chapters: [
-                projectWork(input.skill,project,i+1,j,theme),
+                projectWork(input.skill,project,i+1,j,subset.length>1?subset[j%subset.length]:theme),
                 ...(j === 4 ? [project] : []),
                 "Work for " +
                   Math.round(minutes * 0.8) +

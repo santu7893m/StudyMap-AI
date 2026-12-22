@@ -1,3 +1,5 @@
+import {ApiKey} from "@/components/app/ApiKey"
+import {aiHeaders} from "@/lib/personal-ai"
 import {timeSplit} from "@/lib/month-two";
 import {examDay} from "@/lib/study-audit";
 import {refreshAfterRoadmapChange} from "@/lib/study-queries";
@@ -221,7 +223,7 @@ const [advancedOpen, setAdvancedOpen] = useState(false);
       };
 
       // Stage 1: AI generation — snap to real ceiling when it resolves.
-      const aiResult = (await runAI({ data: examInput })) as {
+      const aiResult = (await runAI({headers:aiHeaders(), data: examInput })) as {
         plan: Record<string, unknown>;
         title: string;
         courseContext: string;
@@ -323,8 +325,8 @@ await navigate({to:"/roadmap/$id",params:{id}})
       </div>
 
       {/* Header */}
-      <header className="mx-auto flex max-w-7xl items-center justify-between px-4 py-5 sm:px-6">
-        <Logo />
+      <header className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-5 sm:px-6">
+        <Logo /><ApiKey/>
         <Link
           to="/dashboard"
           className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-xs font-medium text-white/70 backdrop-blur transition hover:bg-white/10 hover:text-white"

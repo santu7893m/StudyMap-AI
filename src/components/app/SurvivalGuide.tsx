@@ -824,7 +824,7 @@ export function SurvivalGuide({
                 const done = !!progress[key];
                 return (
                   <div
-                    key={i}
+                    key={i} id={"topic-"+key}
                     className={`rounded-xl border p-4 transition ${done ? "border-success/40 bg-success/5" : "border-border bg-surface/40"}`}
                   >
                     <div className="flex items-start gap-3">
@@ -851,7 +851,7 @@ export function SurvivalGuide({
                             ~{t.studyTimeMin} min
                           </p>
                         )}
-                        <TopicReading course={courseContext||plan.subject||""} topic={{title:t.topic,chapters:t.focus?[t.focus]:[],cachedResources:t.cachedResources}} week={0} day={i}/>
+                        <TopicReading roadmapId={roadmapId} topicId={key} course={courseContext||plan.subject||""} topic={{title:t.topic,chapters:t.focus?[t.focus]:[],cachedResources:t.cachedResources}} week={0} day={i}/>
                       </div>
                     </div>
                   </div>

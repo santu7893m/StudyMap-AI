@@ -1,3 +1,4 @@
+import {PlanOverview} from "@/components/app/PlanOverview"
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -232,16 +233,16 @@ const closeChat=()=>{setChatOpen(false);requestAnimationFrame(()=>launcher.curre
     <div
       className="min-h-screen"
       style={{
-        // Reading Room — scoped editorial theme, matches Learning Hub
-        ["--rr-bg" as string]: "#0F0D0B",
-        ["--rr-panel" as string]: "#161310",
-        ["--rr-panel-2" as string]: "#1D1915",
-        ["--rr-line" as string]: "#2A2520",
-        ["--rr-ink" as string]: "#F2EADA",
-        ["--rr-ink-dim" as string]: "#B8AC97",
-        ["--rr-ink-mute" as string]: "#7B7261",
-        ["--rr-amber" as string]: "#E8B478",
-        ["--rr-amber-soft" as string]: "rgba(232,180,120,0.14)",
+        // Roadmap palette
+        ["--rr-bg" as string]: "#080e18",
+        ["--rr-panel" as string]: "#111c2c",
+        ["--rr-panel-2" as string]: "#1b2940",
+        ["--rr-line" as string]: "#263448",
+        ["--rr-ink" as string]: "#edf4fe",
+        ["--rr-ink-dim" as string]: "#c2cede",
+        ["--rr-ink-mute" as string]: "#a3b5ce",
+        ["--rr-amber" as string]: "#5eead4",
+        ["--rr-amber-soft" as string]: "rgba(45,212,191,0.14)",
         ["--rr-sage" as string]: "#8BAE9A",
         backgroundColor: "var(--rr-bg)",
         color: "var(--rr-ink)",
@@ -253,11 +254,11 @@ const closeChat=()=>{setChatOpen(false);requestAnimationFrame(()=>launcher.curre
         className="sticky top-0 z-20"
         style={{
           borderBottom: "1px solid var(--rr-line)",
-          background: "linear-gradient(180deg, #12100E 0%, rgba(15,13,11,0.85) 100%)",
+          background: "linear-gradient(180deg, #101928 0%, rgba(8,14,24,0.85) 100%)",
           backdropFilter: "blur(10px)",
         }}
       >
-        <div className="mx-auto flex max-w-[1600px] items-center gap-3 px-4 py-3">
+        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-2 px-4 py-3">
           <Logo size="sm" />
           <button
             type="button"
@@ -282,7 +283,7 @@ const closeChat=()=>{setChatOpen(false);requestAnimationFrame(()=>launcher.curre
             </span>
           </div>
           <div className="ml-auto flex items-center gap-3">
-            <div className="hidden sm:flex items-center gap-2 min-w-[180px] relative">
+            {isSurvival && <div className="hidden sm:flex items-center gap-2 min-w-[180px] relative">
               <div
                 className="h-1.5 flex-1 rounded-full overflow-hidden"
                 style={{ background: "var(--rr-panel-2)" }}
@@ -291,8 +292,8 @@ const closeChat=()=>{setChatOpen(false);requestAnimationFrame(()=>launcher.curre
                   className="h-full transition-all"
                   style={{
                     width: `${stats.pct}%`,
-                    background: "linear-gradient(90deg, #F0C48A, #E8B478)",
-                    boxShadow: "0 0 12px rgba(232,180,120,0.4)",
+                    background: "linear-gradient(90deg, #F0C48A, #5eead4)",
+                    boxShadow: "0 0 12px rgba(45,212,191,0.4)",
                   }}
                 />
               </div>
@@ -328,7 +329,7 @@ const closeChat=()=>{setChatOpen(false);requestAnimationFrame(()=>launcher.curre
                   </button>
                 </div>
               )}
-            </div>
+            </div>}
             <button
               type="button"
               onClick={share}
@@ -349,7 +350,7 @@ const closeChat=()=>{setChatOpen(false);requestAnimationFrame(()=>launcher.curre
       </header>
 
       {/* Layout: content + chat */}
-      <div className="mx-auto flex max-w-[1600px] gap-6 px-4 py-8 flex-col lg:flex-row">
+      <div className="mx-auto flex max-w-[1600px] gap-6 px-4 py-5 flex-col lg:flex-row">
         <main ref={contentRef} className="min-w-0 flex-1">
           {isSurvival ? (
             <SurvivalGuide
@@ -361,23 +362,8 @@ const closeChat=()=>{setChatOpen(false);requestAnimationFrame(()=>launcher.curre
             />
           ) : (
             <>
-              <div
-                className="text-[10px] uppercase tracking-[0.22em] mb-2"
-                style={{ color: "var(--rr-amber)", fontFamily: "'JetBrains Mono', monospace" }}
-              >
-                Reading Room · Roadmap
-              </div>
-              <h1
-                className="text-3xl md:text-5xl font-semibold mb-6 leading-[1.05]"
-                style={{
-                  fontFamily: "'Fraunces', Georgia, serif",
-                  color: "var(--rr-ink)",
-                  letterSpacing: "-0.02em",
-                }}
-              >
-                {roadmap.title || normalPlan.title}
-              </h1>
-              <RoadmapTimeline
+              <PlanOverview title={roadmap.title || normalPlan.title || "Study plan"} input={roadmap.input} summary={normalPlan.summary} starter={planRaw.generation==="rules"} stats={stats}/>
+              <RoadmapTimeline created={roadmap.created_at} input={roadmap.input}
                 plan={normalPlan}
                 progress={progress}
                 onToggle={toggle}

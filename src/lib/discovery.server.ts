@@ -1,0 +1,121 @@
+import {accept,rank,type Level} from "./quality"
+import {verify} from "./quality.server"
+import {getRequest} from "@tanstack/react-start/server"
+import {sealSource,openSource} from "./key-vault.server"
+import {matchesTopic} from "./curriculum"
+import {searchTerms} from "./study-audit"
+import {directVideo} from "./video-lesson"
+import {liveSearch} from "./resources.server"
+import type {Source} from "./discovery"
+
+type Hit={title?:string,url?:string}
+async function json(url:string,options:RequestInit={}){
+ const res=await fetch(url,{...options,redirect:"manual",signal:AbortSignal.timeout(8500)})
+ if(!res.ok)throw Error(String(res.status))
+ return res.json() as Promise<any>
+}
+function search(key:string,q:string,video:boolean){
+ return json("https://api.tavily.com/search",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+key},body:JSON.stringify({query:q,max_results:6,search_depth:"basic",...(video?{include_domains:["youtube.com"]}:{exclude_domains:["youtube.com","youtu.be"]})})})
+}
+function google(key:string,params:Record<string,string>){
+ return json("https://www.googleapis.com/youtube/v3/"+(params.q?"search":"videos")+"?"+new URLSearchParams(params),{headers:{"X-Goog-Api-Key":key}})
+}
+export async function register(source:Source,user:string){
+ const key=getRequest().headers.get("x-study-key")?.trim()
+ if(!key||!/^[a-zA-Z0-9._~-]{12,512}$/.test(key))return {error:"Check the key format."}
+ try{
+   if(source==="youtube")await google(key,{part:"id",id:"aircAruvnKk"})
+   else await search(key,"mathematics",false)
+   return {token:await sealSource(user,source,key)}
+ }catch(e){return {error:e instanceof Error&&e.message==="429"?"Quota reached. Try again later.":"Could not connect. Check your key, service access and remaining quota."}}
+}
+export async function discover(user:string,course:string,topic:string,wantVideo:boolean,wantSite:boolean,level:Level="any",avoid:string[]=[]){
+ const headers=getRequest().headers
+ const key=async(source:Source)=>{
+   const token=headers.get("x-study-"+source)
+   return token?openSource(user,source,token):undefined
+ }
+ const [youtube,tavily]=await Promise.all([key("youtube"),key("tavily")])
+ const query=searchTerms(course,topic).slice(0,335)+(level==="any"?"":" "+level)
+ const web=async(video:boolean):Promise<Hit[]>=>{
+   const q=query+(video?" lesson":" explanation examples")
+   if(tavily)return (await search(tavily,q,video)).results??[]
+   return liveSearch(q,{limit:6,...(video?{includeDomains:["youtube.com"]}:{})})
+ }
+ async function video(){
+   if(!wantVideo)return null
+   if(youtube)try{
+     const data=await google(youtube,{part:"snippet",type:"video",videoEmbeddable:"true",videoSyndicated:"true",safeSearch:"strict",maxResults:"6",q:query+" tutorial"})
+     for(const hit of rank<any>(data.items??[],h=>h.snippet?.title||"",level)){
+       const v=directVideo("https://www.youtube.com/watch?v="+hit.id?.videoId,hit.snippet?.title)
+       if(v&&accept(v,avoid)&&matchesTopic(topic,v.title))return v
+     }
+   }catch(error){if(!tavily)throw error}
+   if(youtube&&!tavily)return null
+   const results=await web(true)
+   for(const hit of rank(results,h=>h.title||"",level).slice(0,4)){
+     const v=directVideo(hit.url,hit.title)
+     if(!v||!accept(v,avoid))continue
+     try{
+       const info=await json("https://www.youtube.com/oembed?format=json&url="+encodeURIComponent(v.url))
+       if(matchesTopic(topic,info.title))return {...v,title:String(info.title)}
+     }catch{}
+   }
+   return null
+ }
+ async function site(){
+   if(!wantSite)return null
+   for(const hit of rank(await web(false),h=>h.title||"",level)){
+     try{
+       const url=new URL(hit.url??"")
+       if(url.protocol!=="https:"||url.username||url.password||url.pathname.length<2||/youtube|youtu\.be|\/search|[?&]q=|\.pdf($|\?)/i.test(url.href))continue
+       if(hit.title&&accept({title:hit.title,url:url.href},avoid)&&matchesTopic(topic,hit.title))return {url:url.href,title:hit.title}
+     }catch{}
+   }
+   return null
+ }
+ // Only public provider results are eligible. Never cache account details,
+ // free-form prompts, credentials, or links supplied by a learner.
+ async function shared(kind:"video"|"article",find:()=>Promise<{title:string,url:string}|null>){
+   if(kind==="video"?!wantVideo:!wantSite)return null
+   const cache=(globalThis as {caches?:{default?:Cache}}).caches?.default
+   if(!cache)return find()
+   const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([kind,topic.trim().toLowerCase(),level])))
+   const address=new URL("/__lessons/"+Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join(""),getRequest().url).href
+   try{
+     const cached=await cache.match(address)
+     if(cached){
+       const item=await cached.json() as {title:string,url:string}
+       if(accept(item,avoid)&&matchesTopic(topic,item.title)&&matchesTopic(course,item.title))return item
+     }
+   }catch{}
+   const item=await find()
+   if(!item)return null
+   const url=new URL(item.url)
+   const publicLink=kind==="video"?!!directVideo(item.url):!url.search&&/^(?:en\.wikipedia\.org|openstax\.org|developer\.mozilla\.org|docs\.python\.org)$/.test(url.hostname)
+   if(publicLink&&await verify(item.url)==="available"){
+     try{await cache.put(address,Response.json(item,{headers:{"Cache-Control":"public, max-age=86400"}}))}catch{}
+   }
+   return item
+ }
+ const [clip,article]=await Promise.allSettled([shared("video",video),shared("article",site)])
+ return {clip:clip.status==="fulfilled"?clip.value:null,article:article.status==="fulfilled"?article.value:null,failed:!!(youtube||tavily)&&((wantVideo&&clip.status==="rejected")||(wantSite&&!!tavily&&article.status==="rejected"))}
+}
+
+export async function openBook(user:string,course:string,chapter:string){
+ const token=getRequest().headers.get("x-study-tavily")
+ if(!token)return null
+ const key=await openSource(user,"tavily",token)
+ const domains=["openstax.org","open.lib.umn.edu","open.umn.edu","opentextbc.ca","openlibrary-repo.ecampusontario.ca","openoregon.pressbooks.pub","math.libretexts.org","openbooks.lib.msu.edu"]
+ const result=await json("https://api.tavily.com/search",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+key},body:JSON.stringify({query:searchTerms(course,chapter).slice(0,320)+" open textbook filetype:pdf",max_results:6,include_domains:domains})})
+ for(const hit of (result.results??[]).slice(0,4)){
+   try{
+     const url=new URL(hit.url)
+     if(url.protocol!=="https:"||url.username||url.password||url.port||!domains.includes(url.hostname)||!url.pathname.toLowerCase().endsWith(".pdf"))continue
+     if(!matchesTopic(chapter,hit.title)&&!matchesTopic(course,hit.title))continue
+     const res=await fetch(url.href,{method:"HEAD",redirect:"manual",signal:AbortSignal.timeout(3500)})
+     if(res.ok&&res.headers.get("content-type")?.includes("application/pdf"))return {url:url.href,title:String(hit.title)}
+   }catch{}
+ }
+ return null
+}

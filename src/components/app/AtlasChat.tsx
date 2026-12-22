@@ -1,3 +1,5 @@
+import {ApiKey} from "@/components/app/ApiKey"
+import {aiHeaders} from "@/lib/personal-ai"
 import {languages,drills,type Language} from "@/lib/month-two";
 import {getAtlasStatus} from "@/lib/roadmaps.functions";
 import { useEffect, useRef, useState } from "react";
@@ -240,7 +242,7 @@ export function AtlasChat({
   useEffect(()=>{try{const saved=localStorage.getItem("atlas-language") as Language;if(languages.includes(saved))setLanguage(saved)}catch{}},[])
   const drill=drills[language]
   const check=useServerFn(getAtlasStatus)
-const status=useQuery({queryKey:["atlas-status"],queryFn:()=>check(),staleTime:60000,retry:false})
+const status=useQuery({queryKey:["atlas-status"],queryFn:()=>check({headers:aiHeaders()}),staleTime:60000,retry:false})
 const [outage,setOutage]=useState(false)
 const available=status.data?.configured&&!outage
 const [practice,setPractice]=useState(false)
@@ -297,7 +299,7 @@ const send = useServerFn(sendChatMessage);
 
   const sendMut = useMutation({
     mutationFn: async (vars: { text: string; mode: TutorMode; localId: string }) =>
-      send({ data: { roadmapId, language,message: vars.text, mode: vars.mode } }),
+      send({headers:aiHeaders(), data: { roadmapId, language,message: vars.text, mode: vars.mode } }),
     onSuccess: async (res, vars) => {
       if (
         deletedMessageIdsRef.current.has(vars.localId) ||
@@ -366,7 +368,7 @@ const send = useServerFn(sendChatMessage);
 
   const editMut = useMutation({
     mutationFn: async (vars: { messageId: string; newContent: string }) =>
-      editResend({ data: { roadmapId, messageId: vars.messageId, language,newContent: vars.newContent } }),
+      editResend({headers:aiHeaders(), data: { roadmapId, messageId: vars.messageId, language,newContent: vars.newContent } }),
     onSuccess: (res) => {
       setMessages((prev) => [
         ...prev,
@@ -535,12 +537,16 @@ const send = useServerFn(sendChatMessage);
         )}
       </div>
 
-      <label className="flex items-center justify-between px-4 py-2 text-sm border-b border-border">Tutor language
+      <div className="flex flex-wrap items-center gap-2 justify-between px-4 py-3 border-b border-border"><ApiKey onChange={()=>setOutage(false)}/><label className="flex items-center gap-2 text-sm"><span className="sr-only">Tutor language</span>
         <select className="rounded-lg bg-surface p-2" value={language} onChange={e=>{setLanguage(e.target.value as Language);try{localStorage.setItem("atlas-language",e.target.value)}catch{}}}>
          {languages.map(l=><option key={l} value={l}>{l}</option>)}
         </select>
-      </label>
+      </label></div>
       <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-3">
+        {!available&&!messages.some(m=>m.id!=="intro")&&<div className="rounded-2xl bg-teal-300/5 border border-teal-300/15 p-4 text-sm leading-relaxed text-slate-300">
+          <h3 className="font-semibold text-teal-200 mb-2">Getting started with Atlas</h3>
+          <p>Choose Connect AI above to find a provider and test your key. Then ask Atlas to explain a topic or quiz you in your chosen language.</p>
+        </div>}
         <AnimatePresence initial={false}>
           {messages.filter(m=>available||m.id!=="intro").map((m) => {
             const isUser = m.role === "user";
@@ -752,7 +758,7 @@ const send = useServerFn(sendChatMessage);
       </div>
 
       {!available&&<section className="p-4 border-t space-y-3 text-sm overflow-y-auto">
-<p>{status.isFetching?"Checking tutor availability…":"Atlas chat and AI quizzes are currently unavailable. You can still study your roadmap and review saved topics."}</p>
+<p>{status.isFetching?"Checking tutor availability…":"Connect AI to ask questions and generate quizzes, or practice without a key."}</p>
 <button className="rounded-lg bg-teal-300 px-3 py-2 font-semibold text-slate-950" onClick={()=>setPractice(!practice)}>{practice?drill[1]:drill[0]}</button>
 {practice&&<p>{drill[2]}</p>}
 <button className="ml-3 underline" disabled={status.isFetching} onClick={async()=>{await status.refetch();setOutage(false)}}>Check again</button>

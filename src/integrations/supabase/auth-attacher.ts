@@ -2,11 +2,16 @@
 import { createMiddleware } from '@tanstack/react-start'
 import { supabase } from './client'
 
+import {setOwner} from "@/lib/personal-ai"
+if(typeof window!=="undefined"){
+ supabase.auth.onAuthStateChange((_event,session)=>setOwner(session?.user.id))
+}
 // Must be registered as a global `functionMiddleware` in `src/start.ts`; otherwise
 // the browser never attaches the bearer token to serverFn RPCs.
 export const attachSupabaseAuth = createMiddleware({ type: 'function' }).client(
   async ({ next }) => {
     const { data } = await supabase.auth.getSession()
+    setOwner(data.session?.user.id)
     const token = data.session?.access_token
     return next({
       headers: token ? { Authorization: `Bearer ${token}` } : {},

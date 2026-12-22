@@ -167,18 +167,6 @@ export function PomodoroTimer() {
   }, [state.running, logFn, qc]);
 
   const start = () => {
-    // Request notif permission first time we start (silent if denied)
-    try {
-      if (
-        typeof window !== "undefined" &&
-        "Notification" in window &&
-        Notification.permission === "default"
-      ) {
-        Notification.requestPermission().catch(() => {});
-      }
-    } catch {
-      /* ignore */
-    }
     setState((prev) => ({
       ...prev,
       running: true,

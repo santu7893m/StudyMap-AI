@@ -12,9 +12,9 @@ import { Logo } from "@/components/app/Logo";
 import { SamplePlan } from "@/components/landing/LandingSections";
 import { supabase } from "@/integrations/supabase/client";
 const HOME_URL = "https://example.org/";
-const HOME_TITLE = "StudyMap AI — AI Study Plans for JEE, NEET & College";
+const HOME_TITLE = "StudyMap AI — Daily Study Plans for Exams and Skills";
 const HOME_DESCRIPTION =
-  "Create a personalized study plan. AI roadmaps, 24/7 tutor Atlas, YouTube lectures and progress tracking for JEE, NEET, college & school — free.";
+  "Build a daily study roadmap for any skill or exam. Schedule revision, practice weak topics, track progress and set study reminders.";
 const HOME_OG_TITLE = "StudyMap AI — Personalized AI Study Plans";
 
 const FAQS = [
@@ -32,7 +32,7 @@ const FAQS = [
   },
   {
     q: "How can Atlas help me?",
-    a: "Ask Atlas to explain a difficult topic, walk through an example or quiz you. Check important answers against your course material.",
+    a: "Connect your AI provider to ask Atlas for explanations and quizzes. Provider limits and charges may apply. Self-checks are available without a key.",
   },
 ];
 
@@ -60,6 +60,7 @@ export const Route = createFileRoute("/")({
     ],
     links: [{ rel: "canonical", href: HOME_URL }],
     scripts: [
+      {type:"application/ld+json",children:JSON.stringify({"@context":"https://schema.org","@type":"WebApplication",name:"StudyMap AI",url:HOME_URL,description:HOME_DESCRIPTION,applicationCategory:"EducationalApplication",operatingSystem:"Web"})},
       {
         type: "application/ld+json",
         children: JSON.stringify(FAQ_JSONLD),
@@ -171,8 +172,7 @@ function Landing() {
             </h1>
             <p className="mt-6 max-w-lg text-lg leading-relaxed text-slate-300">
               Turn your syllabus or learning goal into a daily plan. Study one
-              topic at a time, ask Atlas for help and check your understanding
-              with quizzes.
+              topic at a time, revisit weak areas and get reminders that fit your schedule.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-4">
               {signup}
@@ -213,8 +213,8 @@ function Landing() {
               },
               {
                 Icon: Brain,
-                title: "3. Practise with Atlas",
-                body: "Ask for a worked example, take a quiz and mark the topic complete.",
+                title: "3. Review and adapt",
+                body: "Carry missed lessons forward and use optional AI quizzes to focus your next review.",
               },
             ].map(({ Icon, title, body }) => (
               <div key={title}>

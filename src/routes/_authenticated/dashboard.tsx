@@ -1,4 +1,6 @@
-import {Reviews} from "@/components/app/Reviews";
+import {StudyTools} from "@/components/app/StudyTools"
+import {Reviews,useReviews} from "@/components/app/Reviews";
+import {dayKey} from "@/lib/review"
 import { readDraft } from "@/lib/plan-draft";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -106,6 +108,7 @@ function Dashboard() {
   const next = mission?.nextTopic;
   const current = mission?.primaryRoadmap;
   const currentId = next?.roadmap_id ?? current?.id;
+  const due=useReviews().data?.find(row=>row.roadmap_id===currentId&&row.lapses>0&&row.due_date<=dayKey()&&/^\d+-\d+-\d+$/.test(row.topic_id))
   const progress = mission?.activeProgress ?? current;
   const date = new Date().toISOString().slice(0, 10);
   const tasks = (overview?.tasks ?? [])
@@ -353,9 +356,11 @@ const removeMut = useMutation({
       </header>
 
       <main className="relative z-10 mx-auto max-w-7xl px-4 py-8 md:px-6 md:py-10">
+        <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display text-2xl font-bold sm:text-3xl">
           {greeting}, {firstName}
         </h1>
+        <StudyTools/></div>
         <nav
           aria-label="Dashboard sections"
           className="my-5 flex flex-wrap gap-1 rounded-xl border border-slate-700 bg-slate-950/60 p-1"
@@ -396,12 +401,12 @@ const removeMut = useMutation({
                 )}
               </div>
               <h2 className="mt-4 font-display text-3xl font-bold [overflow-wrap:anywhere] sm:text-4xl">
-                {next?.title ??
+                {due?.topic_title ?? next?.title ??
                   current?.title ??
                   "Create your first study plan"}
               </h2>
               <p className="mt-3 text-slate-300">
-                {next
+                {due?"Review a missed question before continuing your plan.":next
                   ? next.roadmap_title +
                     " · " +
                     next.phase +
@@ -420,9 +425,9 @@ const removeMut = useMutation({
                       className={action}
                       to="/roadmap/$id"
                       params={{ id: currentId }}
-                      hash={next ? "topic-" + next.key : undefined}
+                      hash={due?"topic-"+due.topic_id:next ? "topic-" + next.key : undefined}
                     >
-                      {next ? "Start studying" : "Open roadmap"}
+                      {due?"Review topic":next ? "Start studying" : "Open roadmap"}
                     </Link>
                     <Link
                       className="rounded-xl border border-slate-500 px-5 py-3 font-semibold hover:bg-slate-800"

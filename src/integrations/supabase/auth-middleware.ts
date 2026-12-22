@@ -69,6 +69,10 @@ export const requireSupabaseAuth = createMiddleware({ type: 'function' }).server
       throw new Error('Unauthorized: No user ID found in token');
     }
 
+    if(request.headers.has("x-study-sealed")){
+      const {restore}=await import("@/lib/key-vault.server")
+      await restore(request,data.claims.sub)
+    }
     return next({
       context: {
         supabase,

@@ -1,3 +1,4 @@
+import {Adaptive} from "./Adaptive"
 import {TopicReading, ChapterReading} from "./Readings";
 
 import {AddReview} from "./Reviews";
@@ -37,7 +38,7 @@ import type { DocsResource, YoutubeResource } from "@/lib/url-validation";
 import { getSourceBadge, sourceBadgeClass } from "@/lib/resource-source";
 import { logResourceClick } from "@/lib/resource-clicks.functions";
 import { DocReader } from "@/components/app/DocReader";
-import { topicKey, progressStats } from "./roadmap-progress";
+import { topicKey } from "./roadmap-progress";
 
 function FormulaMd({ children }: { children: string }) {
   return (
@@ -761,14 +762,14 @@ function TextbookCard({
   );
 }
 
-export function RoadmapTimeline({
+export function RoadmapTimeline({created,input,
   plan: rawPlan,
   progress,
   onToggle,
   courseContext,
   roadmapId,
 }: {
-  plan: Plan;
+  plan: Plan; created?:string; input?:unknown;
   progress: Record<string, boolean>;
   onToggle: (key: string, val: boolean) => void;
   courseContext: string;
@@ -782,35 +783,23 @@ const frame=requestAnimationFrame(()=>document.getElementById(id)?.scrollIntoVie
 return ()=>cancelAnimationFrame(frame)
 },[roadmapId])
 const phases = plan.phases ?? [];
-  const stats = useMemo(() => progressStats(plan, progress), [plan, progress]);
+const difficulty=(input as {level?:string})?.level
+const level=difficulty==="beginner"||difficulty==="intermediate"||difficulty==="advanced"?difficulty:"any"
+
 
   return (
     <div className="space-y-10">
-      {plan.summary && <p className="text-muted-foreground">{plan.summary}</p>}
+
 
       
 
+      {roadmapId&&created&&<Adaptive id={roadmapId} created={created} input={input} plan={plan} progress={progress}/>}
       {plan.formulae && plan.formulae.length > 0 && <FormulaePanel formulae={plan.formulae} />}
 
 
 
-      <div className="flex items-center justify-between gap-3 text-xs">
-        <span className="text-muted-foreground">
-          {stats.done} / {stats.total} topics complete
-        </span>
-        <span className="font-mono text-muted-foreground">{stats.pct}%</span>
-      </div>
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface/60 -mt-7">
-        <motion.div
-          className="h-full bg-gradient-to-r from-primary via-violet to-success"
-          initial={{ width: 0 }}
-          animate={{ width: `${stats.pct}%` }}
-          transition={{ type: "spring", stiffness: 80, damping: 20 }}
-        />
-      </div>
-
-      <div className="relative pl-6">
-        <div className="absolute left-2 top-2 bottom-2 w-px bg-gradient-to-b from-primary/60 via-violet/40 to-transparent" />
+      <div className="relative pl-0 sm:pl-8">
+        <div className="hidden sm:block absolute left-2 top-2 bottom-2 w-px bg-gradient-to-b from-primary/60 via-violet/40 to-transparent" />
         {phases.map((phase, pi) => (
           <motion.section
             key={pi}
@@ -820,10 +809,10 @@ const phases = plan.phases ?? [];
             transition={{ duration: 0.4 }}
             className="relative mb-10"
           >
-            <span className="absolute -left-[18px] top-1.5 grid h-5 w-5 place-items-center rounded-full bg-gradient-primary shadow-glow">
+            <span className="absolute -left-[30px] top-2 hidden sm:grid h-3.5 w-3.5 place-items-center rounded-full bg-gradient-primary shadow-glow">
               <span className="h-1.5 w-1.5 rounded-full bg-primary-foreground" />
             </span>
-            <h2 className="font-display text-2xl font-bold tracking-tight">{phase.name}</h2><ChapterReading course={courseContext} name={phase.name} week={pi} topics={(phase.days??[]).flatMap(d=>d.topics??[])}/>
+            <h2 className="font-display text-xl font-semibold tracking-tight sm:text-2xl">{phase.name}</h2><ChapterReading course={courseContext} name={phase.name} week={pi} topics={(phase.days??[]).flatMap(d=>d.topics??[])}/>
             {phase.estimatedDays && (
               <p className="text-xs text-muted-foreground mt-0.5">~{phase.estimatedDays} days</p>
             )}
@@ -921,7 +910,7 @@ const phases = plan.phases ?? [];
                                     ))}
                                   </ul>
                                 )}
-                                <TopicReading course={courseContext} topic={topic} week={pi} day={di}/>
+                                <TopicReading roadmapId={roadmapId} topicId={key} level={level} course={courseContext} topic={topic} week={pi} day={di}/>
                               </div>
                             </div>
                           </motion.div>

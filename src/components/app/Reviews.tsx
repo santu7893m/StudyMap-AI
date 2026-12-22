@@ -14,7 +14,7 @@ const dateLabel = (date: string) =>
 function useUserId() {
   return useRouteContext({ from: "/_authenticated" }).user.id;
 }
-function useReviews() {
+export function useReviews() {
   const id = useUserId();
   return useQuery({
     queryKey: ["reviews", id],

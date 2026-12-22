@@ -1,3 +1,4 @@
+import {DeviceServices} from "@/components/app/StudyTools"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   Outlet,
@@ -79,14 +80,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       {
         name: "description",
         content:
-          "AI-powered study plans and skill roadmaps with curated resources, progress tracking, and an always-on study assistant.",
+          "AI-powered study plans and skill roadmaps with curated resources, progress tracking, and optional AI tutoring.",
       },
-      { name: "theme-color", content: "#0B0E0C" },
+      { name: "theme-color", content: "#0b1323" },
       { property: "og:title", content: "StudyMap AI — Your smartest study partner" },
       {
         property: "og:description",
         content:
-          "AI-powered study plans and skill roadmaps with curated resources, progress tracking, and an always-on study assistant.",
+          "AI-powered study plans and skill roadmaps with curated resources, progress tracking, and optional AI tutoring.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -94,20 +95,23 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       {
         name: "twitter:description",
         content:
-          "AI-powered study plans and skill roadmaps with curated resources, progress tracking, and an always-on study assistant.",
+          "AI-powered study plans and skill roadmaps with curated resources, progress tracking, and optional AI tutoring.",
       },
       {
         property: "og:image",
         content:
-          "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/03542fa2-e85a-43a8-9d06-53ca0f94a173/id-preview-4533eb8f--942c5242-94f5-49bd-ad24-4012dd1e41e9.lovable.app-1781080164187.png",
+          "https://example.org/study-1200.png",
       },
       {
         name: "twitter:image",
         content:
-          "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/03542fa2-e85a-43a8-9d06-53ca0f94a173/id-preview-4533eb8f--942c5242-94f5-49bd-ad24-4012dd1e41e9.lovable.app-1781080164187.png",
+          "https://example.org/study-1200.png",
       },
     ],
     links: [
+      {rel:"manifest",href:"/manifest.webmanifest",crossOrigin:"use-credentials"},
+      {rel:"icon",href:"/study-192.png",type:"image/png"},
+      {rel:"apple-touch-icon",href:"/study-180.png"},
       { rel: "stylesheet", href: appCss },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
@@ -144,6 +148,7 @@ function RootComponent() {
   useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange((event) => {
       if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
+      if (event === "SIGNED_OUT") queryClient.clear();
       router.invalidate();
       if (event !== "SIGNED_OUT") queryClient.invalidateQueries();
     });
@@ -152,6 +157,7 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <DeviceServices/>
       <Outlet />
       <Toaster richColors theme="dark" position="top-right" />
     </QueryClientProvider>

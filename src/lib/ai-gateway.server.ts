@@ -1,3 +1,6 @@
+import {seal,requestKey} from "./key-vault.server"
+import {getRequest} from "@tanstack/react-start/server"
+import {parsePersonal,providers} from "./personal-ai"
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { generateText } from "ai";
 
@@ -105,7 +108,45 @@ function getOrderedProviders(): ProviderConfig[] {
 
 type Attempt = { provider: string; baseURL: string; model: string; apiKey: string };
 
+function personalAttempt(test=false):Attempt|null{
+ const headers=getRequest().headers
+ const personal=test?parsePersonal(headers.get("x-study-provider"),headers.get("x-study-key")):requestKey(getRequest())
+ if(!personal)return null
+ const {provider,key}=personal
+ const endpoint=DEFAULT_PROVIDERS.find(p=>p.name===provider)!
+ return {provider,apiKey:key,baseURL:endpoint.baseURL,model:providers[provider].model}
+}
+export async function probePersonal(user:string):Promise<{ok:boolean,message:string,token?:string}>{
+ const p=personalAttempt(true)
+ if(!p)return {ok:false,message:"Enter a key."}
+ const groq=p.provider==="groq"
+ const controller=new AbortController()
+ const timer=setTimeout(()=>controller.abort(),20000)
+ try{
+   const result=await fetch(p.baseURL+(groq?"/models":"/chat/completions"),{
+     method:groq?"GET":"POST",redirect:"manual",signal:controller.signal,
+     headers:{"Content-Type":"application/json",Authorization:"Bearer "+p.apiKey},
+     ...(groq?{}:{body:JSON.stringify({model:p.model,messages:[{role:"user",content:"Reply with OK"}],max_tokens:512,stream:false})})
+   })
+   if(!result.ok){
+     console.warn("[AI connection]",p.provider,result.status)
+     return {ok:false,message:result.status===429?"Rate limit reached. Try later or choose another provider.":[401,403].includes(result.status)?"Key rejected. Check the provider and key permissions.":result.status===402?"No quota available. Try another provider.":"Provider returned HTTP "+result.status+". Retry or choose another provider."}
+   }
+   const data=await result.json().catch(()=>null) as {data?:{id:string}[],choices?:{message?:{content?:string}}[]}|null
+   if(!data)return {ok:false,message:"The provider returned an unreadable response. Retry or switch provider."}
+   if(groq?!data.data?.some(m=>m.id===p.model):!data.choices?.[0]?.message?.content?.trim())return {ok:false,message:"The selected model is unavailable for this account. Try another provider."}
+   try{
+     const token=await seal(user,{provider:p.provider as keyof typeof providers,key:p.apiKey})
+     return {ok:true,message:"",token}
+   }catch{return {ok:false,message:"Secure storage is unavailable. Your key was not saved."}}
+ }catch{
+   console.warn("[AI connection]",p.provider,controller.signal.aborted?"timeout":"network")
+   return {ok:false,message:controller.signal.aborted?"The provider timed out. Please retry.":"The site could not connect to "+p.provider+". Retry or select another provider."}
+ }finally{clearTimeout(timer)}
+}
 function getAttempts(): Attempt[] {
+  const personal=personalAttempt()
+  if(personal)return [personal]
   const attempts: Attempt[] = [];
   for (const p of getOrderedProviders()) {
     for (const envVar of p.envVars) {
@@ -171,7 +212,7 @@ export async function generateTextWithFallback(args: GenerateArgs): Promise<{
     const attempt = attempts[i];
     try {
       const provider = createOpenAICompatible({
-        name: attempt.provider,
+        name: attempt.provider, fetch:(input,init)=>fetch(input,{...init,redirect:"manual"}),
         baseURL: attempt.baseURL,
         headers: { Authorization: `Bearer ${attempt.apiKey}` },
       });
@@ -280,6 +321,7 @@ export async function generateAtlasReply(args: GenerateArgs): Promise<{
   text: string;
   used: { provider: string; model: string };
 }> {
+  if(personalAttempt())return generateTextWithFallback(args);
   const TIMEOUT_MS = 12000;
 
   // 1. Lovable AI Gateway (Gemini 3 Flash) — fastest path, no user key needed

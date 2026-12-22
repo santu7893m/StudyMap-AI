@@ -11,6 +11,12 @@ import { safeFetch, SsrfBlockedError } from "@/lib/ssrf-guard";
  * user could open in a normal tab. All security checks live here.
  */
 
+const isolation={
+ "content-security-policy":"sandbox allow-popups; default-src 'none'; style-src 'unsafe-inline' https:; img-src https: data:; font-src https: data:; frame-ancestors 'self'; form-action 'none'",
+ "x-content-type-options":"nosniff",
+ "cache-control":"private, no-store",
+ "x-robots-tag":"noindex, nofollow"
+}
 const FETCH_TIMEOUT_MS = 12_000;
 const MAX_BYTES = 5 * 1024 * 1024; // 5 MB
 
@@ -24,17 +30,13 @@ function errorPage(message: string, targetUrl?: string): Response {
 </head><body><div class="card"><h1>This page couldn't be loaded inside the reader</h1><p>${safeMsg}</p>${openHref}</div></body></html>`;
   return new Response(html, {
     status: 200, // 200 so the iframe renders our message instead of the browser's error UI
-    headers: { "content-type": "text/html; charset=utf-8" },
+    headers: { ...isolation,"content-type": "text/html; charset=utf-8" },
   });
 }
 
 function rewriteHtml(html: string, baseUrl: URL): string {
   const baseTag = `<base href="${baseUrl.origin}${baseUrl.pathname.replace(/[^/]*$/, "")}">`;
-  // Neutralize any inline CSP <meta> that would block resources.
-  const stripped = html.replace(
-    /<meta[^>]+http-equiv=["']?content-security-policy["']?[^>]*>/gi,
-    "",
-  );
+  const stripped=html;
   if (/<head[^>]*>/i.test(stripped)) {
     return stripped.replace(/<head([^>]*)>/i, `<head$1>${baseTag}`);
   }
@@ -115,8 +117,8 @@ export const Route = createFileRoute("/api/public/frame-proxy")({
             status: 200,
             headers: {
               "content-type": "text/html; charset=utf-8",
-              "cache-control": "public, max-age=3600",
-              // Explicitly no framing restrictions on our response.
+              ...isolation,
+              // Only StudyMap may embed this isolated reader.
               "x-frame-options": "SAMEORIGIN",
               "referrer-policy": "no-referrer",
             },

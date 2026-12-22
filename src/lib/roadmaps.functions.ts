@@ -1,10 +1,12 @@
+import {subjectSections} from "./course-sections.server"
+import {outlinePrompt,expandOutline} from "./curriculum"
 import {languages,type Language} from "./month-two";
 import {starterPlan} from "./starter-plan";
 import { createServerFn } from "@tanstack/react-start";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
-import { atlasConfigured, generateTextWithFallback, generateAtlasReply } from "./ai-gateway.server";
+import { probePersonal, atlasConfigured, generateTextWithFallback, generateAtlasReply } from "./ai-gateway.server";
 import {
   loadRelevantMemories,
   loadStudyContext,
@@ -18,7 +20,8 @@ import { RESOURCE_CURATION_DIRECTIVE } from "./resource-curation-prompt";
 import { dbError } from "@/lib/db-errors";
 import type { Database, Tables, Json } from "@/integrations/supabase/types";
 
-export const getAtlasStatus=createServerFn({method:"GET"}).middleware([requireSupabaseAuth]).handler(async()=>({configured:atlasConfigured()}))
+export const testConnection=createServerFn({method:"POST"}).middleware([requireSupabaseAuth]).handler(({context})=>probePersonal(context.userId))
+export const getAtlasStatus=createServerFn({method:"POST"}).middleware([requireSupabaseAuth]).handler(async()=>({configured:atlasConfigured()}))
 const ExamInput = z.object({
   mode: z.literal("exam"),
   subject: z.string().min(1).max(200),
@@ -392,7 +395,7 @@ async function prefetchPlanResources(
   courseContext: string,
   preferredHosts?: Set<string>,
 ): Promise<void> {
-  if(plan.generation==="rules")return;
+  if(plan.generation==="rules"||plan.generation==="ai")return;
   type TopicRef = { topic: Record<string, unknown>; title: string };
   const refs: TopicRef[] = [];
 
@@ -478,6 +481,11 @@ async function prefetchPlanResources(
 async function buildStudyPlan(data:z.infer<typeof GenerateInput>):Promise<{plan:Record<string,unknown>;title:string}>{
 try{
     const isSurvival = data.mode === "exam" && data.daysLeft <= 3;
+    if(data.mode==="skill"){
+      const outline=await generatePlanJson(outlinePrompt(data))
+      const plan=expandOutline(data,outline)
+      return {plan,title:plan.title}
+    }
     const prompt = isSurvival
       ? buildSurvivalPrompt(data as z.infer<typeof ExamInput>)
       : buildPrompt(data);
@@ -499,7 +507,7 @@ try{
           ? (plan.title as string)
           : data.mode === "exam"
             ? `${data.subject} — ${data.daysLeft} day plan`
-            : `Learn ${data.skill}`;
+            : "Study plan";
     }
 
 
@@ -507,6 +515,15 @@ const valid=isSurvival?asArray(plan.highPriorityTopics).some(t=>t&&typeof t==="o
 if(valid)return {plan,title}
 }catch(error){
 console.warn("[roadmap] Using rule-based schedule",error instanceof Error&&error.message.startsWith("Atlas is currently unavailable")?"missing provider":"AI unavailable")
+}
+if(data.mode==="skill"&&!data.goal.includes("SPECIFIC TOPICS / FOCUS AREAS:")&&!/^(accounting|spanish|astronomy|java|economics|machine learning|python|web development|data science|sql|javascript)$|robot/i.test(data.skill)){
+ const sections=await subjectSections(data.skill).catch(()=>[])
+ if(sections.length>=3){
+   const goal=data.goal+(data.goal.includes("--- ADDITIONAL CONTEXT ---")?"":"\n--- ADDITIONAL CONTEXT ---")+"\nSPECIFIC TOPICS / FOCUS AREAS:\n"+sections.join("\n")
+   const plan=starterPlan({...data,goal})
+   plan.summary+=" Topics adapted from Wikipedia sections for "+data.skill+"."
+   return {plan,title:plan.title}
+ }
 }
 const plan=starterPlan(data)
 return {plan,title:plan.title}

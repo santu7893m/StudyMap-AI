@@ -1,3 +1,5 @@
+import {ApiKey} from "@/components/app/ApiKey"
+import {aiHeaders} from "@/lib/personal-ai"
 import {refreshAfterRoadmapChange} from "@/lib/study-queries";
 import {readDraft, clearDraft} from "@/lib/plan-draft";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
@@ -182,7 +184,7 @@ const [advancedOpen, setAdvancedOpen] = useState(false);
       creepTo(GEN_SOFT_CEILINGS.ai);
 
       // Stage 1: AI generation — snap to real ceiling when it resolves.
-      const aiResult = (await runAI({
+      const aiResult = (await runAI({headers:aiHeaders(),
         data: { mode: "skill", skill, level, goal: enrichedGoal, hoursPerDay: hours, weeks },
       })) as { plan: Record<string, unknown>; title: string; courseContext: string; mode: string };
       snapTo(GEN_STAGES.aiDone);
@@ -280,8 +282,8 @@ await navigate({to:"/roadmap/$id",params:{id}})
       </div>
 
       {/* Header */}
-      <header className="mx-auto flex max-w-7xl items-center justify-between px-4 py-5 sm:px-6">
-        <Logo />
+      <header className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-5 sm:px-6">
+        <Logo /><ApiKey/>
         <Link
           to="/dashboard"
           className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-xs font-medium text-white/70 backdrop-blur transition hover:bg-white/10 hover:text-white"
@@ -549,11 +551,11 @@ await navigate({to:"/roadmap/$id",params:{id}})
                 >
                   <div className="space-y-5 border-t border-white/5 px-6 py-5">
                     <Field
-                      label="Specific topics / focus areas"
+                      label="Syllabus or priority topics"
                       hint="e.g. React Hooks, API integration, deployment"
                     >
                       <Textarea
-                        placeholder="I want to focus on..."
+                        placeholder="Paste your syllabus or enter one topic per line"
                         value={focusAreas}
                         onChange={(e) => setFocusAreas(e.target.value)}
                         className={`${inputCls} min-h-20`}
@@ -591,7 +593,7 @@ await navigate({to:"/roadmap/$id",params:{id}})
             </AnimatePresence>
           </div>
 
-          <p className="mt-6 text-sm text-slate-300">If AI is unavailable, you’ll get a starter plan with daily tasks, reading guides and textbook PDFs where available.</p>
+          <p className="mt-6 text-sm text-slate-300">Without AI, starter plans use your topics or look up the subject on Wikipedia. Topic names are used to find readings. Add search keys in Resource settings for more videos and websites.</p>
           <div className="sticky bottom-4 z-10 mt-8">
             <div className="rounded-2xl border border-white/10 bg-[#0B0D17]/80 p-3 backdrop-blur-xl shadow-[0_20px_60px_-15px_rgba(0,0,0,0.6)]">
               <Button
@@ -637,7 +639,7 @@ await navigate({to:"/roadmap/$id",params:{id}})
                   Your mentor in your pocket 🧠
                 </h3>
                 <p className="mt-1.5 text-sm text-white/60">
-                  Atlas will pick the best free resources and pace them around your life.
+                  Lessons load videos and readings as you scroll through your plan.
                 </p>
               </div>
             </div>

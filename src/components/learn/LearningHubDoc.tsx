@@ -144,7 +144,7 @@ export function LearningHubDoc({
       src={proxiedSrc}
       title={title}
       className="h-full w-full border-0"
-      sandbox="allow-scripts allow-popups allow-forms"
+      sandbox="allow-popups"
       referrerPolicy="no-referrer"
     />
   );
