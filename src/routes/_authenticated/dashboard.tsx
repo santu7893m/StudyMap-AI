@@ -1,3 +1,7 @@
+import {progressStats} from "@/components/app/roadmap-progress"
+import {survivalProgressStats} from "@/components/app/survival-progress"
+import {DailyStats,Trends,Summit} from "@/components/app/StudyViews"
+import {sessionLabel} from "@/lib/local-days"
 import {StudyTools} from "@/components/app/StudyTools"
 import {Reviews,useReviews} from "@/components/app/Reviews";
 import {dayKey} from "@/lib/review"
@@ -14,11 +18,9 @@ import { refreshAfterRoadmapChange } from "@/lib/study-queries";
 import { Logo } from "@/components/app/Logo";
 import { PomodoroTimer } from "@/components/app/PomodoroTimer";
 import { TasksPanel } from "@/components/app/TasksPanel";
-import { StudyAnalytics } from "@/components/app/StudyAnalytics";
 import { ExamCountdowns } from "@/components/app/ExamCountdowns";
 import { AIRecommendations } from "@/components/app/AIRecommendations";
 import { AtlasMemoriesPanel } from "@/components/app/AtlasMemoriesPanel";
-import { Reactor } from "@/components/app/Reactor";
 import {
   MissionControlSkeleton,
   MissionControlError,
@@ -71,6 +73,10 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
 });
 
 function Dashboard() {
+  const [clock,tick]=useState(()=>new Date())
+  useEffect(()=>{const refresh=()=>tick(new Date());const id=setInterval(refresh,30000);window.addEventListener("focus",refresh);refresh();return ()=>{clearInterval(id);window.removeEventListener("focus",refresh)}},[])
+  const date=dayKey(clock)
+  const zone=Intl.DateTimeFormat().resolvedOptions().timeZone
   const fetchRoadmaps = useServerFn(listRoadmaps);
   const fetchOverview = useServerFn(getDashboardOverview);
   const fetchMission = useServerFn(getMissionControl);
@@ -95,13 +101,13 @@ function Dashboard() {
     data: overview,
     isError: overviewError,
     refetch: refetchOverview,
-  } = useQuery({ queryKey: ["dashboard"], queryFn: () => fetchOverview() });
+  } = useQuery({ queryKey: ["dashboard",date,zone], queryFn: () => fetchOverview() });
   const {
     data: mission,
     isLoading: missionLoading,
     isError: missionError,
     refetch: refetchMission,
-  } = useQuery({ queryKey: ["mission"], queryFn: () => fetchMission() });
+  } = useQuery({ queryKey: ["mission",date,zone], queryFn: () => fetchMission() });
 
   const views = ["Today", "Roadmaps", "Progress", "Atlas"] as const;
   const [view, setView] = useState<(typeof views)[number]>("Today");
@@ -110,7 +116,7 @@ function Dashboard() {
   const currentId = next?.roadmap_id ?? current?.id;
   const due=useReviews().data?.find(row=>row.roadmap_id===currentId&&row.lapses>0&&row.due_date<=dayKey()&&/^\d+-\d+-\d+$/.test(row.topic_id))
   const progress = mission?.activeProgress ?? current;
-  const date = new Date().toISOString().slice(0, 10);
+
   const tasks = (overview?.tasks ?? [])
     .filter(
       (t) =>
@@ -195,13 +201,9 @@ const removeMut = useMutation({
     }
   };
 
-  const { greeting } = useMemo(() => {
-    const h = new Date().getHours();
-    if (h < 12) return { greeting: "Good morning" };
-    if (h < 18) return { greeting: "Good afternoon" };
-    return { greeting: "Good evening" };
-  }, []);
-
+  const greeting=clock.getHours()<12?"Good morning":clock.getHours()<18?"Good afternoon":"Good evening"
+  const heading=sessionLabel(due?.topic_title||next?.title||current?.title||"Create your first study plan",next?.phase||"")
+  const course=next?.roadmap_title?.split(" · ")[0]
   const filtered = useMemo(
     () =>
       roadmaps.filter((r) =>
@@ -221,47 +223,17 @@ const removeMut = useMutation({
   return (
     <div
       className="relative min-h-screen overflow-x-hidden"
-      style={{ background: "#06070D" }}
+      style={{ background: "#080f1b" }}
     >
-      {/* AMBIENT BACKGROUND */}
-      <div className="pointer-events-none fixed inset-0 z-0">
-        <div
-          className="absolute -top-40 -left-40 h-[520px] w-[520px] rounded-full opacity-[0.18] blur-[120px]"
-          style={{
-            background: "radial-gradient(circle, #0099FF 0%, transparent 70%)",
-          }}
-        />
-        <div
-          className="absolute top-1/3 -right-40 h-[480px] w-[480px] rounded-full opacity-[0.15] blur-[120px]"
-          style={{
-            background: "radial-gradient(circle, #8B5CF6 0%, transparent 70%)",
-          }}
-        />
-        <div
-          className="absolute bottom-0 left-1/3 h-[420px] w-[420px] rounded-full opacity-[0.12] blur-[120px]"
-          style={{
-            background: "radial-gradient(circle, #00C9A7 0%, transparent 70%)",
-          }}
-        />
-        <div
-          className="absolute inset-0 opacity-[0.025]"
-          style={{
-            backgroundImage:
-              "linear-gradient(to right, #ffffff 1px, transparent 1px), linear-gradient(to bottom, #ffffff 1px, transparent 1px)",
-            backgroundSize: "56px 56px",
-          }}
-        />
-      </div>
-
       {/* NAV */}
       <header
         className="sticky top-0 z-30 backdrop-blur-xl"
         style={{
-          background: "rgba(6,7,13,0.72)",
+          background: "rgba(8,15,27,0.94)",
           borderBottom: "1px solid rgba(139,92,246,0.12)",
         }}
       >
-        <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3.5 md:px-6">
+        <div className="mx-auto flex max-w-[1220px] items-center gap-3 px-4 py-3.5 md:px-6">
           <Logo />
           <div className="ml-2 hidden md:flex md:ml-4 flex-1 max-w-xl relative">
             <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -355,38 +327,39 @@ const removeMut = useMutation({
         </div>
       </header>
 
-      <main className="relative z-10 mx-auto max-w-7xl px-4 py-8 md:px-6 md:py-10">
+      <main className="relative z-10 mx-auto max-w-[1220px] px-4 py-8 md:px-6 md:py-10">
         <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-display text-2xl font-bold sm:text-3xl">
+        <div><p suppressHydrationWarning className="mb-1 text-sm font-medium text-teal-300">{clock.toLocaleDateString(undefined,{weekday:"long",month:"long",day:"numeric"})} · {clock.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"})}</p><h1 suppressHydrationWarning className="font-display text-2xl font-bold sm:text-3xl">
           {greeting}, {firstName}
-        </h1>
+        </h1></div>
         <StudyTools/></div>
         <nav
           aria-label="Dashboard sections"
-          className="my-5 flex flex-wrap gap-1 rounded-xl border border-slate-700 bg-slate-950/60 p-1"
+          className="mb-6 mt-4 flex gap-1 border-b border-slate-700/70 sm:gap-6"
         >
           {views.map((v) => (
             <button
               key={v}
               aria-pressed={view === v}
               onClick={() => setView(v)}
-              className="min-h-11 flex-1 rounded-lg px-2 text-sm font-semibold text-slate-300 hover:bg-slate-800 aria-pressed:bg-teal-300 aria-pressed:text-slate-950"
+              className="min-h-12 flex-1 border-b-2 border-transparent px-1 text-sm font-semibold text-slate-400 hover:text-white aria-pressed:border-teal-300 aria-pressed:text-teal-200 sm:flex-none sm:px-3 sm:text-base"
             >
               {v}
             </button>
           ))}
         </nav>
         <div hidden={view !== "Today"}>
+          <div className="grid items-stretch gap-4 lg:grid-cols-[minmax(0,1fr)_375px]">
           {missionLoading ? (
             <MissionControlSkeleton />
           ) : missionError ? (
             <MissionControlError onRetry={() => refetchMission()} />
           ) : (
-            <section className="rounded-3xl border border-teal-300/25 bg-gradient-to-br from-teal-950 via-[#102436] to-slate-900 p-5 sm:p-8">
+            <section className="relative isolate flex min-h-[300px] flex-col justify-center overflow-hidden rounded-3xl border border-teal-300/20 bg-gradient-to-br from-[#143846] to-[#10233a] p-5 sm:p-8"><Summit/><div className="relative sm:max-w-[65%]">
               <div className="flex flex-wrap items-center justify-between gap-3 text-sm font-semibold text-teal-200">
                 <span>
                   {next
-                    ? "Your next study session"
+                    ? (due?"Review due":course||"Next lesson")
                     : current
                       ? "Your roadmap"
                       : "Get started"}
@@ -400,18 +373,12 @@ const removeMut = useMutation({
                   </span>
                 )}
               </div>
-              <h2 className="mt-4 font-display text-3xl font-bold [overflow-wrap:anywhere] sm:text-4xl">
-                {due?.topic_title ?? next?.title ??
-                  current?.title ??
-                  "Create your first study plan"}
+              <h2 className="mt-3 font-display text-2xl font-bold leading-tight [overflow-wrap:anywhere] sm:text-3xl">
+                {heading.name}
               </h2>
-              <p className="mt-3 text-slate-300">
+              <p className="mt-3 text-sm leading-relaxed text-slate-300">
                 {due?"Review a missed question before continuing your plan.":next
-                  ? next.roadmap_title +
-                    " · " +
-                    next.phase +
-                    " · Day " +
-                    next.day
+                  ? [next.phase?.split(" · ")[0],"Day "+next.day,heading.task].filter(Boolean).join("  ·  ")
                   : current
                     ? current.total > 0 && current.done === current.total
                       ? "All topics complete. Revisit the material when you want a refresher."
@@ -452,36 +419,13 @@ const removeMut = useMutation({
                   </>
                 )}
               </div>
-              <div className="mt-7 grid grid-cols-3 gap-2 border-t border-slate-600/60 pt-5">
-                {[
-                  [
-                    "Today’s tasks",
-                    overview ? done + " / " + today.length : "—",
-                  ],
-                  [
-                    "Study streak",
-                    overview
-                      ? stats.current_streak +
-                        (stats.current_streak === 1 ? " day" : " days")
-                      : "—",
-                  ],
-                  [
-                    "Plan progress",
-                    progress?.total ? progress.completionPct + "%" : "—",
-                  ],
-                ].map(([label, value]) => (
-                  <div key={label} className="flex flex-col justify-between">
-                    <span className="text-sm text-slate-300">{label}</span>
-                    <strong className="mt-1 text-lg sm:text-2xl">
-                      {value}
-                    </strong>
-                  </div>
-                ))}
               </div>
             </section>
           )}
-          <Reviews plans={roadmaps}/>
-          <div className="mt-5 grid items-start gap-5 lg:grid-cols-[1.6fr_1fr]">
+          <div className="min-w-0 [&>div]:h-full"><PomodoroTimer/></div>
+          </div>
+          <div className="mt-4">{overview&&<DailyStats minutes={overview.week.at(-1)?.minutes??0} streak={stats.current_streak??0} done={done} total={today.length} pct={progress?.total?progress.completionPct:undefined}/>}</div>
+          <div className="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
             <div className="min-w-0">
               {overviewError ? (
                 <button className={action} onClick={() => refetchOverview()}>
@@ -493,21 +437,28 @@ const removeMut = useMutation({
                 <p>Loading tasks…</p>
               )}
             </div>
-            <div className="min-w-0">
-              <PomodoroTimer />
+            <div className="min-w-0 [&>section]:mt-0">
+              <Reviews plans={roadmaps}/>
             </div>
           </div>
         </div>
         {view === "Progress" && (
           <>
-            <Reactor
-              xp={stats.xp_total ?? 0}
-              level={stats.level ?? 1}
-              streak={stats.current_streak ?? 0}
-              todayDone={done}
-              todayTotal={today.length}
-            />
-
+            <section className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+             <div>{overviewError?<button className={action} onClick={()=>refetchOverview()}>Retry progress</button>:overview?<Trends days={overview.days90} xp={stats.xp_total??0} level={stats.level??1} streak={stats.current_streak??0} activity={overview.activity}/>:<p>Loading progress…</p>}</div>
+             <div className="min-w-0 space-y-4">
+               <ExamCountdowns exams={overview?.exams??[]} roadmaps={roadmaps}/>
+               <section className="rounded-3xl border border-slate-700/60 bg-[#101a29] p-5"><h2 className="mb-4 font-display text-lg font-bold">Roadmap progress</h2>
+               {roadmaps.slice(0,5).map(plan=>{
+                 const raw=(plan.plan??{}) as Record<string,any>
+                 const flags=(plan.progress??{}) as Record<string,boolean>
+                 const result=raw?.kind==="survival"?survivalProgressStats(raw as any,flags):progressStats(raw as any,flags)
+                 return <Link key={plan.id} to="/roadmap/$id" params={{id:plan.id}} className="mb-4 block text-sm last:mb-0"><div className="flex items-start justify-between gap-3"><span className="min-w-0 break-words">{plan.title}</span><span className="shrink-0 text-teal-200">{result.total?result.done+" / "+result.total:"—"}</span></div><div className="mt-2 h-1.5 overflow-hidden rounded bg-slate-700"><div className="h-full bg-teal-300" style={{width:(result.pct||0)+"%"}}/></div></Link>
+               })}
+               {!roadmaps.length&&<p className="text-sm text-slate-400">Create your first roadmap to track completed topics.</p>}
+               {roadmaps.length>5&&<button className="text-sm text-teal-300" onClick={()=>setView("Roadmaps")}>View all roadmaps</button>}</section>
+             </div>
+            </section>
             {/* PREDICTED SCORE + RADAR + WEAKEST 3 — exam-mode roadmaps only */}
             {missionLoading ? (
               <section className="mt-6">
@@ -531,35 +482,6 @@ const removeMut = useMutation({
               </section>
             ) : null}
 
-            {/* ANALYTICS + EXAMS */}
-            <section className="mt-8 grid gap-5 lg:grid-cols-12">
-              <div className="lg:col-span-8">
-                {overview?.activity&&<section className="mb-5 rounded-2xl border border-border bg-card p-5">
-                  <h3 className="font-semibold">Study habit · last 30 days</h3>
-                  <dl className="my-4 grid grid-cols-3 gap-3 text-sm">
-                    {Object.entries({"New plans":overview.activity.created,"Plans started":overview.activity.started,"Return days":overview.activity.returns}).map(([label,n])=><div key={label}><dt className="text-muted-foreground">{label}</dt><dd className="text-2xl font-semibold text-teal-300">{n}</dd></div>)}
-                  </dl>
-                  <p className="text-sm text-muted-foreground">A new plan starts with its first logged session. Return days count study days after your first in this window (UTC). Deleted plans are excluded from plan totals.</p>
-                </section>}
-                <StudyAnalytics
-                  week={overview?.week ?? []}
-                  days30={overview?.days30 ?? []}
-                  days90={overview?.days90 ?? []}
-                  weekTotal={overview?.weekTotal ?? 0}
-                  monthTotal={overview?.monthTotal ?? 0}
-                  consistency={overview?.consistency ?? 0}
-                  bestDay={overview?.bestDay}
-                  avgPerActiveDay={overview?.avgPerActiveDay ?? 0}
-                  activeDays90={overview?.activeDays90 ?? 0}
-                />
-              </div>
-              <div className="lg:col-span-4 space-y-6">
-                <ExamCountdowns
-                  exams={overview?.exams ?? []}
-                  roadmaps={roadmaps}
-                />
-              </div>
-            </section>
           </>
         )}
         {view === "Atlas" && (

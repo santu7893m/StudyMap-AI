@@ -1,15 +1,17 @@
-import {aiHeaders} from "@/lib/personal-ai"
-import {useQuality} from "./Quality"
-import type {Level} from "@/lib/quality"
-import {Sources} from "./Sources"
-import {TopicQuiz} from "./TopicQuiz"
-import {subscribeSources,getSources,sourceHeaders} from "@/lib/discovery"
-import {lessonSubject,matchesTopic} from "@/lib/curriculum"
-import { useEffect,useRef,useSyncExternalStore,useState } from "react";
+import { courseBook, filmLesson } from "@/lib/course-library";
+import { webSource } from "@/lib/discovery";
+import { aiHeaders } from "@/lib/personal-ai";
+import { useQuality } from "./Quality";
+import type { Level } from "@/lib/quality";
+import { Sources } from "./Sources";
+import { TopicQuiz } from "./TopicQuiz";
+import { subscribeSources, getSources, sourceHeaders } from "@/lib/discovery";
+import { lessonSubject, matchesTopic } from "@/lib/curriculum";
+import { useEffect, useRef, useSyncExternalStore, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { getAtlasStatus } from "@/lib/roadmaps.functions";
-import { explainReading, findVideo,findBook } from "@/lib/reading.functions";
+import { explainReading, findVideo, findBook } from "@/lib/reading.functions";
 import { directVideo, lessonVideo } from "@/lib/video-lesson";
 import { Youtube } from "lucide-react";
 import { reading, type Lesson, type Reading } from "@/lib/readings";
@@ -50,6 +52,98 @@ function Pdf({
     </button>
   );
 }
+export function CourseReading({
+  course,
+  weeks,
+}: {
+  course: string;
+  weeks: Lesson[][];
+}) {
+  const sources = useSyncExternalStore(subscribeSources, getSources, () => "");
+  const known = courseBook(course);
+  const lookup = useServerFn(findBook);
+  const book = useQuery({
+    queryKey: ["course-book", course, sources],
+    enabled: !!course && !known,
+    staleTime: 86400000,
+    retry: false,
+    queryFn: () =>
+      lookup({
+        headers: sourceHeaders(),
+        data: { course: course.slice(0, 150), topic: course.slice(0, 150) },
+      }),
+  });
+  const match = known || book.data;
+  const items = weeks.flatMap((topics, w) =>
+    topics.map((t, d) => {
+      const r = reading(course, t, w, d);
+      const film = filmLesson(course, lessonSubject(course, t.title));
+      return {
+        ...r,
+        site: film?.article || r.site,
+        exercise: [r.exercise, ...(t.chapters ?? [])].join("\n"),
+      };
+    }),
+  );
+  return (
+    <section className="rounded-2xl border border-teal-300/25 bg-teal-300/5 p-5">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="min-w-0 flex-1 basis-64">
+          <div className="flex items-center gap-2 text-sm font-semibold text-teal-200">
+            <BookOpen size={18} /> Roadmap textbook
+          </div>
+          {match ? (
+            <a
+              className="mt-2 block text-lg font-semibold underline underline-offset-4 [overflow-wrap:anywhere]"
+              href={match.url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {match.title}
+              {/\.pdf(?:$|\?)/i.test(match.url) ? " · PDF" : ""}
+            </a>
+          ) : (
+            <p role="status" className="mt-2 text-sm">
+              {book.isFetching
+                ? "Looking for an open textbook…"
+                : book.isError
+                  ? "Textbook search failed. Check your connection or search quota."
+                  : "No matching open textbook found. The study guide covers all " +
+                    items.length +
+                    " topics."}
+            </p>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {!match && !book.isFetching && (
+            <button
+              type="button"
+              className={chip}
+              onClick={() => void book.refetch()}
+            >
+              Retry book search
+            </button>
+          )}
+          {items.length > 0 && (
+            <Pdf
+              items={items}
+              name={course + " - Complete study guide"}
+              label="Full study guide PDF"
+            />
+          )}
+          <Sources />
+        </div>
+      </div>
+      <p className="mt-3 text-sm text-slate-300">
+        {webSource(sources)
+          ? "Web search connected. Lessons load as you scroll."
+          : sources.includes("youtube")
+            ? "YouTube connected. Add a web search key for more readings and books."
+            : "For more videos and readings, connect a search key in Resource settings. Your AI key is separate."}
+      </p>
+    </section>
+  );
+}
 export function ChapterReading({
   course,
   week,
@@ -68,10 +162,23 @@ export function ChapterReading({
   const books = Array.from(
     new Map(items.filter((r) => r.pdf).map((r) => [r.pdf, r])).values(),
   );
-  const sources=useSyncExternalStore(subscribeSources,getSources,()=>"")
-  const lookup=useServerFn(findBook)
-  const book=useQuery({queryKey:["book",course,name,sources],enabled:false,retry:false,queryFn:()=>lookup({headers:sourceHeaders(),data:{course:course.slice(0,150),topic:name.replace(/^Week \d+ · /i,"").slice(0,250)}})})
-  if(book.data)books.push({...items[0],book:book.data.title,pdf:book.data.url})
+  const sources = useSyncExternalStore(subscribeSources, getSources, () => "");
+  const lookup = useServerFn(findBook);
+  const book = useQuery({
+    queryKey: ["book", course, name, sources],
+    enabled: false,
+    retry: false,
+    queryFn: () =>
+      lookup({
+        headers: sourceHeaders(),
+        data: {
+          course: course.slice(0, 150),
+          topic: name.replace(/^Week \d+ · /i, "").slice(0, 250),
+        },
+      }),
+  });
+  if (book.data)
+    books.push({ ...items[0], book: book.data.title, pdf: book.data.url });
   if (!items.length) return null;
   return (
     <div className="mt-3 rounded-xl border border-teal-500/25 bg-teal-500/5 p-4">
@@ -90,14 +197,26 @@ export function ChapterReading({
           Textbook PDF · {b.book}
         </a>
       ))}
-      {!books.length && (
-        <p className="mb-3 text-sm text-muted-foreground">
-          No verified textbook PDF for this chapter. The study guide includes
-          every topic.
-        </p>
+      {!books.length && !courseBook(course) && webSource(sources) && (
+        <div className="mb-3">
+          <button
+            type="button"
+            className={chip}
+            disabled={book.isFetching}
+            onClick={() => void book.refetch()}
+          >
+            {book.isFetching
+              ? "Checking open libraries…"
+              : "Find an open textbook PDF"}
+          </button>
+          {book.isError ? (
+            <p>Check your search connection and try again.</p>
+          ) : (
+            book.isFetched &&
+            !book.isFetching && <p>No matching open PDF found.</p>
+          )}
+        </div>
       )}
-      {!books.length&&sources.includes("tavily")&&<div className="mb-3"><button type="button" className={chip} disabled={book.isFetching} onClick={()=>void book.refetch()}>{book.isFetching?"Checking open libraries…":"Find an open textbook PDF"}</button>
-      {book.isError?<p>Check your search connection and try again.</p>:book.isFetched&&!book.isFetching&&<p>No matching open PDF found.</p>}</div>}
       <Pdf
         items={items}
         name={course + " - " + name}
@@ -106,13 +225,13 @@ export function ChapterReading({
     </div>
   );
 }
-async function findArticle(course:string,topic: string) {
+async function findArticle(course: string, topic: string) {
   const params = new URLSearchParams({
     origin: "*",
     action: "query",
     format: "json",
     generator: "search",
-    gsrsearch: (topic+" "+(course===topic?"":course)).slice(0, 160),
+    gsrsearch: (topic + " " + (course === topic ? "" : course)).slice(0, 160),
     gsrlimit: "3",
     prop: "extracts",
     exintro: "1",
@@ -130,7 +249,7 @@ async function findArticle(course:string,topic: string) {
   }[];
   const page = pages
     .sort((a, b) => a.index - b.index)
-    .find((p) => p.extract && p.pageid > 0 && matchesTopic(topic,p.title));
+    .find((p) => p.extract && p.pageid > 0 && matchesTopic(topic, p.title));
   if (!page) throw Error();
   return {
     site: "https://en.wikipedia.org/?curid=" + page.pageid,
@@ -138,31 +257,46 @@ async function findArticle(course:string,topic: string) {
     title: page.title,
   };
 }
-export function TopicReading({roadmapId,topicId,level="any",
+export function TopicReading({
+  roadmapId,
+  topicId,
+  level = "any",
   course,
   topic,
   week,
   day,
 }: {
   course: string;
-  topic: Lesson; roadmapId?:string|null;topicId:string;level?:Level;
+  topic: Lesson;
+  roadmapId?: string | null;
+  topicId: string;
+  level?: Level;
   week: number;
   day: number;
 }) {
   const [open, setOpen] = useState(false);
   const base = reading(course, topic, week, day);
-  const subject=lessonSubject(course,topic.title)
-  const sources=useSyncExternalStore(subscribeSources,getSources,()=>"")
-  const root=useRef<HTMLDivElement>(null)
-  const [visible,show]=useState(false)
-  useEffect(()=>{
-    if(!root.current||typeof IntersectionObserver==="undefined"){show(true);return}
-    const observer=new IntersectionObserver(entries=>{
-      if(entries.some(e=>e.isIntersecting)){show(true);observer.disconnect()}
-    },{rootMargin:"160px"})
-    observer.observe(root.current)
-    return ()=>observer.disconnect()
-  },[])
+  const subject = lessonSubject(course, topic.title);
+  const sources = useSyncExternalStore(subscribeSources, getSources, () => "");
+  const root = useRef<HTMLDivElement>(null);
+  const [visible, show] = useState(false);
+  useEffect(() => {
+    if (!root.current || typeof IntersectionObserver === "undefined") {
+      show(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          show(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "160px" },
+    );
+    observer.observe(root.current);
+    return () => observer.disconnect();
+  }, []);
   const candidate = lessonVideo(
     course,
     topic.title,
@@ -170,29 +304,62 @@ export function TopicReading({roadmapId,topicId,level="any",
     day,
     topic.cachedResources?.youtube,
   );
-  const legacy=/machine learning/i.test(course)&&/basic vocabulary|guided exercise|independent practice|project and review/i.test(topic.title)
-  const selected=candidate&&(legacy||matchesTopic(subject,candidate.title))?candidate:undefined
+  const legacy =
+    /machine learning/i.test(course) &&
+    /basic vocabulary|guided exercise|independent practice|project and review/i.test(
+      topic.title,
+    );
+  const film = filmLesson(course, subject);
+  const selected =
+    film ??
+    (candidate && (legacy || matchesTopic(subject, candidate.title))
+      ? candidate
+      : undefined);
   const fetchVideo = useServerFn(findVideo);
   const extra = useQuery({
-    queryKey: ["lesson-video",course,subject,level,sources,!!selected,!!selected?.article],
-    enabled: (visible||open)&&(!selected||(!selected.article&&sources.includes("tavily"))),
+    queryKey: [
+      "lesson-video",
+      course,
+      subject,
+      level,
+      sources,
+      !!selected,
+      !!selected?.article,
+    ],
+    enabled:
+      (visible || open) &&
+      (!selected || (!selected.article && !!webSource(sources))),
     retry: false,
     staleTime: 3600000,
     queryFn: () =>
-      fetchVideo({headers:sourceHeaders(),
+      fetchVideo({
+        headers: sourceHeaders(),
         data: {
           course: course.slice(0, 150),
-          topic:subject.slice(0,250),level,video:!selected,site:!selected?.article&&sources.includes("tavily"),
+          topic: subject.slice(0, 250),
+          level,
+          video: !selected,
+          site: !selected?.article && !!webSource(sources),
         },
       }),
   });
-  const rawClip=selected??directVideo(extra.data?.clip?.url,extra.data?.clip?.title)
-  const video=useQuality(roadmapId||course,topicId,course,subject,level,visible,"video",rawClip)
-  const clip=video.item
+  const rawClip =
+    selected ?? directVideo(extra.data?.clip?.url, extra.data?.clip?.title);
+  const video = useQuality(
+    roadmapId || course,
+    topicId,
+    course,
+    subject,
+    level,
+    visible,
+    "video",
+    rawClip,
+  );
+  const clip = video.item;
   const check = useServerFn(getAtlasStatus);
   const status = useQuery({
     queryKey: ["atlas-status"],
-    queryFn: () => check({headers:aiHeaders()}),
+    queryFn: () => check({ headers: aiHeaders() }),
     enabled: open,
     staleTime: 60000,
     retry: false,
@@ -201,10 +368,11 @@ export function TopicReading({roadmapId,topicId,level="any",
   const ai = useQuery({
     queryKey: ["reading", course, topic.title, base.title],
     queryFn: () =>
-      generate({headers:aiHeaders(),
+      generate({
+        headers: aiHeaders(),
         data: {
           course: course.slice(0, 400),
-          topic:subject.slice(0,500),
+          topic: subject.slice(0, 500),
         },
       }),
     enabled: open && !!status.data?.configured,
@@ -212,75 +380,153 @@ export function TopicReading({roadmapId,topicId,level="any",
     retry: false,
   });
   const article = useQuery({
-    queryKey: ["reference",course,subject],
-    queryFn: () => findArticle(course,subject),
-    enabled:(visible||open)&&!rawClip?.article&&!extra.data?.article&&!extra.isFetching,
+    queryKey: ["reference", course, subject],
+    queryFn: () => findArticle(course, subject),
+    enabled:
+      (visible || open) &&
+      !rawClip?.article &&
+      !extra.data?.article &&
+      !extra.isFetching,
     staleTime: Infinity,
     retry: false,
   });
-  const rawSite=rawClip?.article||extra.data?.article?.url||article.data?.site||base.site
-  const web=useQuality(roadmapId||course,topicId,course,subject,level,visible,"article",rawSite?{url:rawSite,title:extra.data?.article?.title||article.data?.title||base.title}:undefined)
-  const site=web.item?.url
-  const exact=legacy||subject===course||matchesTopic(subject,base.site.replaceAll("-"," "))
-  const fallback=topic.chapters?.join("\n")||"Explain "+subject+" and work through one example from your course."
-  
+  const rawSite =
+    rawClip?.article ||
+    extra.data?.article?.url ||
+    article.data?.site ||
+    base.site ||
+    base.doc;
+  const web = useQuality(
+    roadmapId || course,
+    topicId,
+    course,
+    subject,
+    level,
+    visible,
+    "article",
+    rawSite
+      ? {
+          url: rawSite,
+          title:
+            extra.data?.article?.title || article.data?.title || base.title,
+        }
+      : undefined,
+  );
+  const site = web.item?.url;
+  const exact =
+    legacy ||
+    subject === course ||
+    matchesTopic(subject, base.site.replaceAll("-", " "));
+  const fallback =
+    topic.chapters?.join("\n") ||
+    "Explain " + subject + " and work through one example from your course.";
+
   const item = {
     ...base,
     site: site || "",
-    body:ai.data||(site===article.data?.site&&article.data?.body)||(exact?base.body:"")||fallback,
+    body:
+      ai.data ||
+      (site === article.data?.site && article.data?.body) ||
+      (exact ? base.body : "") ||
+      fallback,
   };
   return (
     <div ref={root} className="mt-3 text-sm">
       <div className="grid gap-2 sm:grid-cols-2">
-        <div className="min-w-0">{video.broken?<p>Video no longer available</p>:clip ? (
-          <a
-            href={clip.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex min-w-0 items-center gap-3 rounded-xl border border-rose-400/25 bg-rose-400/5 p-3 hover:border-rose-300 focus-visible:ring-2"
-          >
-            <Youtube size={22} className="shrink-0 text-rose-400" />
-            <span className="min-w-0">
-              <span className="block font-semibold text-rose-300">
-                Watch on YouTube
+        <div className="min-w-0">
+          {video.broken ? (
+            <p>Video no longer available</p>
+          ) : clip ? (
+            <a
+              href={clip.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex min-w-0 items-center gap-3 rounded-xl border border-rose-400/25 bg-rose-400/5 p-3 hover:border-rose-300 focus-visible:ring-2"
+            >
+              <Youtube size={22} className="shrink-0 text-rose-400" />
+              <span className="min-w-0">
+                <span className="block font-semibold text-rose-300">
+                  Watch on YouTube
+                </span>
+                <span className="block break-words">{clip.title}</span>
               </span>
-              <span className="block break-words">{clip.title}</span>
-            </span>
-          </a>
-        ) : (
-          <p className="text-muted-foreground py-2">
-            {!visible||extra.isFetching
-              ? "Checking video availability…"
-              : extra.data?.failed||extra.isError?"Search unavailable. Check your search key or quota.":sources?"No matching video found.":"Connect a search service for a topic video."}
-          </p>
-        )}
-        {video.tools}</div>
-        <div className="min-w-0">{web.broken?<p>Reading no longer available</p>:site ? (
-          <a
-            className="flex min-w-0 items-center gap-3 rounded-xl border border-teal-400/25 bg-teal-400/5 p-3 hover:border-teal-300 focus-visible:ring-2"
-            href={site}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Globe size={20} className="shrink-0 text-teal-300" />
-            <span className="min-w-0 break-words">
-              <span className="block font-semibold text-teal-300">
-                Read on {new URL(site).hostname.replace("www.", "")}
+            </a>
+          ) : (
+            <p className="text-muted-foreground py-2">
+              {!visible || extra.isFetching
+                ? "Checking video availability…"
+                : extra.data?.failed || extra.isError
+                  ? "Search unavailable. Check your search key or quota."
+                  : sources
+                    ? "No matching video found."
+                    : "Add a YouTube or web search key for a video."}
+            </p>
+          )}
+          {video.tools}
+        </div>
+        <div className="min-w-0">
+          {web.broken ? (
+            <p>Reading no longer available</p>
+          ) : site ? (
+            <a
+              className="flex min-w-0 items-center gap-3 rounded-xl border border-teal-400/25 bg-teal-400/5 p-3 hover:border-teal-300 focus-visible:ring-2"
+              href={site}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <Globe size={20} className="shrink-0 text-teal-300" />
+              <span className="min-w-0 break-words">
+                <span className="block font-semibold text-teal-300">
+                  Read on {new URL(site).hostname.replace("www.", "")}
+                </span>
+                {site !== rawSite
+                  ? web.item?.title
+                  : rawClip?.article &&
+                      site.startsWith("https://en.wikipedia.org/wiki/")
+                    ? decodeURIComponent(site.split("/wiki/")[1]).replaceAll(
+                        "_",
+                        " ",
+                      )
+                    : rawClip?.article
+                      ? film
+                        ? subject
+                        : "How UMAP works"
+                      : extra.data?.article?.title ||
+                        article.data?.title ||
+                        (exact ? base.title : "Course reference")}
               </span>
-              {site!==rawSite?web.item?.title:rawClip?.article && site.startsWith("https://en.wikipedia.org/wiki/")
-                ? decodeURIComponent(site.split("/wiki/")[1]).replaceAll(
-                    "_",
-                    " ",
-                  )
-                : rawClip?.article
-                  ? "How UMAP works"
-                  : extra.data?.article?.title||article.data?.title||(exact?base.title:"Course reference")}
-            </span>
-          </a>
-        ) : <p className="py-2 text-muted-foreground">{article.isFetching||extra.isFetching?"Looking for a reading…":"No matching article yet. Open the study document below."}</p>}{web.tools}</div>
+            </a>
+          ) : (
+            <p className="py-2 text-muted-foreground">
+              {article.isFetching || extra.isFetching
+                ? "Looking for a reading…"
+                : "Open the topic document below for notes and practice."}
+            </p>
+          )}
+          {web.tools}
+        </div>
       </div>
-      {!clip&&visible&&!extra.isFetching&&<div className="mt-2 flex gap-3"><Sources/><button type="button" className="underline" onClick={()=>{void extra.refetch();void article.refetch()}}>Retry</button></div>}
-      <TopicQuiz roadmapId={roadmapId} topicId={topicId} course={course} topic={subject}/>
+      {!clip && visible && !extra.isFetching && (
+        <div className="mt-2 flex gap-3">
+          <Sources />
+          <button
+            type="button"
+            className="underline"
+            onClick={() => {
+              void extra.refetch();
+              void article.refetch();
+            }}
+          >
+            Retry
+          </button>
+        </div>
+      )}
+      <TopicQuiz
+        roadmapId={roadmapId}
+        topicId={topicId}
+        course={course}
+        topic={subject}
+      />
       <div className="mt-2 flex flex-wrap gap-2">
         <button
           type="button"
@@ -303,7 +549,7 @@ export function TopicReading({roadmapId,topicId,level="any",
             <p className="text-xs text-muted-foreground">
               AI study notes · Check important details against your textbook.
             </p>
-          ) : article.data && site===article.data.site ? (
+          ) : article.data && site === article.data.site ? (
             <a
               href={site}
               target="_blank"
@@ -319,9 +565,8 @@ export function TopicReading({roadmapId,topicId,level="any",
           <p>
             <strong>Practice</strong> · {item.exercise}
           </p>
-          {item.body!==fallback&&topic.chapters?.map((v, i) => (
-            <p key={i}>{v}</p>
-          ))}
+          {item.body !== fallback &&
+            topic.chapters?.map((v, i) => <p key={i}>{v}</p>)}
           <div className="flex flex-wrap gap-2">
             <Pdf
               items={[

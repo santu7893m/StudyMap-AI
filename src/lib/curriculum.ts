@@ -45,7 +45,7 @@ export function lessonSubject(course:string,title:string){
  return /^(basic vocabulary and tools|guided exercises?|independent practice|project and review)$/i.test(name)?course:name||course
 }
 export function matchesTopic(topic:string,title:string){
- const terms=topic.toLowerCase().match(/[\p{L}\p{N}+#]+/gu)?.filter(t=>!["to","of","the","and","in","an","a","introduction","basic","basics","for","with"].includes(t))??[]
+ const terms=topic.replace(/^(?:understanding|introduction to|learning|exploring|how to|getting started with|basics of)\s+/i,"").toLowerCase().match(/[\p{L}\p{N}+#]+/gu)?.filter(t=>!["to","of","the","and","in","an","a","introduction","basic","basics","for","with"].includes(t))??[]
  const words=title.toLowerCase().match(/[\p{L}\p{N}+#]+/gu)??[]
  return !!terms.length&&terms.filter(t=>words.some(w=>w===t||(t.length>3&&w.replace(/s$/,"")===t.replace(/s$/,"")))).length>=Math.ceil(terms.length*.5)
 }

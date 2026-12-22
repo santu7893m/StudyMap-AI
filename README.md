@@ -5,6 +5,7 @@ Build a daily study plan from a syllabus or learning goal. Follow topic videos a
 ## Current features
 
 - AI-generated course outlines, topic readings, optional video and web search, and quick quizzes.
+- Roadmap textbooks from curated links and the Open Textbook Library, plus a downloadable study guide for the complete plan.
 - Adaptive study sessions, weekly reports, resource replacement and ratings.
 - Installable app with a network-free offline notice. Private API responses and study records stay out of the service worker cache.
 - Optional daily reminders while the app is open. Calendar export creates a separate daily event with an alert.
@@ -26,3 +27,11 @@ Without an AI provider, the app uses starter plans and self-checks. For AI featu
 ## Tests
 
 Run `node tests/launch.mjs` for reminder, manifest, icon and isolation checks. The other scripts under `tests/` cover roadmap generation, reviews, resources, Atlas rendering and dashboard behavior.
+
+## Resource settings
+
+Open Resource settings on a skill plan, exam plan or existing roadmap. Search uses separate credentials from Atlas. Choose Tavily, Brave Search, Exa, Serper or Firecrawl for web search. You can keep multiple encrypted keys on this browser and select one active web service. The optional YouTube Data API v3 connection takes priority for videos.
+
+Course titles go to the open textbook catalog for uncatalogued subjects. Search providers receive relevant subject and topic names as lessons load. Provider quotas and fees may apply. Missing matches fall back to study materials. A generated study guide is separate from an external textbook.
+
+Run `node tests/resource-library.mjs` to check provider response handling, account isolation, saved provider selection and film resources without real credentials.

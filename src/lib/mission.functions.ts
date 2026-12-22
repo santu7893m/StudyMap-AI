@@ -1,3 +1,6 @@
+import {getRequest} from "@tanstack/react-start/server"
+import {localDays,shift} from "./local-days"
+const userDay=()=>localDays(getRequest().headers.get("x-study-timezone"))
 import {readiness} from "./study-audit";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
@@ -78,7 +81,7 @@ export const getMissionControl = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const supabase = context.supabase;
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = userDay()(new Date());
     const cutoff30 = new Date();
     cutoff30.setDate(cutoff30.getDate() - 29);
 
@@ -277,7 +280,7 @@ export const getMissionControl = createServerFn({ method: "GET" })
             id: primaryExam.id,
             name: primaryExam.name,
             exam_date: primaryExam.exam_date,
-            days_left: daysUntil(primaryExam.exam_date),
+            days_left: Math.round((Date.parse(primaryExam.exam_date)-Date.parse(todayIso))/86400000),
             hours_left: hoursUntil(primaryExam.exam_date),
             roadmap_id: primaryExam.roadmap_id,
           }
@@ -350,7 +353,7 @@ export const scheduleWeakTopics = createServerFn({ method: "POST" })
         user_id: context.userId,
         title: `Fix weak topic: ${t.title}`,
         estimated_minutes: 45,
-        due_date: due.toISOString().slice(0, 10),
+        due_date: userDay()(due),
         roadmap_id: t.roadmap_id,
         priority: 2,
       };

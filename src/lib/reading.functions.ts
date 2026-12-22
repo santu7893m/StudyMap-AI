@@ -1,3 +1,4 @@
+import {sourceIds} from "./discovery"
 import {verify} from "./quality.server"
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
@@ -7,7 +8,7 @@ import {register,discover,openBook} from "./discovery.server"
 import {generatePlanJson} from "./plan-json.server"
 const subject=z.object({topic:z.string().min(1).max(250),course:z.string().max(150)})
 export const connectSource=createServerFn({method:"POST"}).middleware([requireSupabaseAuth])
-.validator((v:unknown)=>z.object({source:z.enum(["youtube","tavily"])}).parse(v))
+.validator((v:unknown)=>z.object({source:z.enum(sourceIds)}).parse(v))
 .handler(({data,context})=>register(data.source,context.userId))
 export const checkResource=createServerFn({method:"POST"}).middleware([requireSupabaseAuth])
 .validator((v:unknown)=>z.object({url:z.string().url().max(2048).startsWith("https://")}).parse(v))

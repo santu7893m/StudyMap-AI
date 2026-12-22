@@ -1,3 +1,4 @@
+import {dayKey} from "@/lib/review"
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -194,7 +195,7 @@ export function TasksPanel({ tasks }: { tasks: Task[] }) {
                   </div>
                   <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
                     <Clock className="h-3 w-3" /> {t.estimated_minutes}m ·{" "}
-                    {t.due_date < new Date().toISOString().slice(0, 10)
+                    {t.due_date < dayKey()
                       ? "Overdue"
                       : "Today"}
                   </div>

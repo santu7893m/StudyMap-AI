@@ -32,7 +32,7 @@ export async function restore(request:Request,user:string){
  }catch{throw Error("Saved connection unavailable. Remove it and reconnect.")}
 }
 
-type SearchService="youtube"|"tavily"
+type SearchService=import("./discovery").Source
 function sourceScope(user:string,source:SearchService){return encoder.encode(JSON.stringify(["search-v1",user,source]))}
 export async function sealSource(user:string,source:SearchService,key:string){
  const iv=crypto.getRandomValues(new Uint8Array(12))

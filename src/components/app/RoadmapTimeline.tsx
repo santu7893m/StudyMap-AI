@@ -1,5 +1,5 @@
 import {Adaptive} from "./Adaptive"
-import {TopicReading, ChapterReading} from "./Readings";
+import {TopicReading, ChapterReading, CourseReading} from "./Readings";
 
 import {AddReview} from "./Reviews";
 import { motion, AnimatePresence } from "framer-motion";
@@ -794,6 +794,7 @@ const level=difficulty==="beginner"||difficulty==="intermediate"||difficulty==="
       
 
       {roadmapId&&created&&<Adaptive id={roadmapId} created={created} input={input} plan={plan} progress={progress}/>}
+      {roadmapId&&<CourseReading course={courseContext} weeks={phases.map(phase=>(phase.days??[]).flatMap(day=>day.topics??[]))}/>}
       {plan.formulae && plan.formulae.length > 0 && <FormulaePanel formulae={plan.formulae} />}
 
 

@@ -1,3 +1,4 @@
+import {ResourceSetup} from "@/components/app/Sources"
 import {ApiKey} from "@/components/app/ApiKey"
 import {aiHeaders} from "@/lib/personal-ai"
 import {refreshAfterRoadmapChange} from "@/lib/study-queries";
@@ -593,8 +594,8 @@ await navigate({to:"/roadmap/$id",params:{id}})
             </AnimatePresence>
           </div>
 
-          <p className="mt-6 text-sm text-slate-300">Without AI, starter plans use your topics or look up the subject on Wikipedia. Topic names are used to find readings. Add search keys in Resource settings for more videos and websites.</p>
-          <div className="sticky bottom-4 z-10 mt-8">
+          <p className="mt-6 text-sm text-slate-300">Without AI, starter plans use your topics or look up the subject on Wikipedia. Topic names are used to find readings.</p>
+          <ResourceSetup/><div className="sticky bottom-4 z-10 mt-8">
             <div className="rounded-2xl border border-white/10 bg-[#0B0D17]/80 p-3 backdrop-blur-xl shadow-[0_20px_60px_-15px_rgba(0,0,0,0.6)]">
               <Button
                 onClick={() => submitPlan()}

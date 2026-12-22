@@ -1,3 +1,4 @@
+import {calendarResponse} from "./lib/reminders"
 import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
@@ -40,6 +41,7 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
+      if(request.method==="GET"&&new URL(request.url).pathname==="/api/study-calendar")return calendarResponse(new URL(request.url))
       // Check the fixed Groq endpoint without sending credentials or learner data.
       if(request.method==="GET" && new URL(request.url).pathname==="/api/ai-health"){
         const {seal}=await import("./lib/key-vault.server")

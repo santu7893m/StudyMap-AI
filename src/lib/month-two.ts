@@ -8,14 +8,14 @@ export const drills: Record<Language, [string,string,string]> = {
  Tamil:["சுய மதிப்பீடு","பயிற்சியை முடி","குறிப்புகளைப் பார்க்காமல் அடுத்த தலைப்பை விளக்குங்கள். ஓர் உதாரணமும் ஒரு பொதுவான தவறும் சொல்லுங்கள். குறிப்புகளுடன் ஒப்பிட்டு விடுபட்டவற்றை மீண்டும் படியுங்கள்."]
 }
 
-export function retention(plans:{id:string,created_at:string}[],sessions:{started_at:string,duration_seconds:number,roadmap_id:string|null}[],now:Date){
- const today=now.toISOString().slice(0,10)
- const start=new Date(+now-29*86400000).toISOString().slice(0,10)
- const recent=plans.filter(p=>p.created_at.slice(0,10)>=start && Date.parse(p.created_at)<=+now)
+export function retention(plans:{id:string,created_at:string}[],sessions:{started_at:string,duration_seconds:number,roadmap_id:string|null}[],now:Date,day=(value:string|Date)=>new Date(value).toISOString().slice(0,10)){
+ const today=day(now)
+ const start=new Date(Date.parse(today)-29*86400000).toISOString().slice(0,10)
+ const recent=plans.filter(p=>day(p.created_at)>=start && Date.parse(p.created_at)<=+now)
  const days=new Set<string>(),started=new Set<string>()
  const ids=new Set(recent.map(p=>p.id))
  for(const s of sessions){
-   const date=s.started_at.slice(0,10)
+   const date=day(s.started_at)
    if(date<start||date>today||Date.parse(s.started_at)>+now||!(s.duration_seconds>0))continue
    days.add(date)
    if(s.roadmap_id&&ids.has(s.roadmap_id))started.add(s.roadmap_id)

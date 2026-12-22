@@ -1,3 +1,6 @@
+import {getRequest} from "@tanstack/react-start/server"
+import {localDays,shift} from "./local-days"
+const userDay=()=>localDays(getRequest().headers.get("x-study-timezone"))
 import {retention} from "./month-two";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
@@ -9,7 +12,7 @@ import { dbError } from "@/lib/db-errors";
 export const listTodayTasks = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = userDay()(new Date());
     const { data, error } = await context.supabase
       .from("daily_tasks")
       .select("*")
@@ -40,7 +43,7 @@ export const addTask = createServerFn({ method: "POST" })
         .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = userDay()(new Date());
     const { data: row, error } = await context.supabase
       .from("daily_tasks")
       .insert({
@@ -206,7 +209,7 @@ export const listExamTargets = createServerFn({ method: "GET" })
     const { data, error } = await context.supabase
       .from("exam_targets")
       .select("*")
-      .gte("exam_date", new Date().toISOString().slice(0, 10))
+      .gte("exam_date", userDay()(new Date()))
       .order("exam_date", { ascending: true });
     if (error) throw dbError(error, "listExamTargets");
     return data ?? [];
@@ -276,8 +279,9 @@ export const getDashboardOverview = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const now = new Date();
+    const day=userDay(),today=day(now)
     const start90 = new Date(now);
-    start90.setDate(start90.getDate() - 89);
+    start90.setDate(start90.getDate() - 91);
     start90.setUTCHours(0,0,0,0);
     const start90Iso = start90.toISOString();
 
@@ -290,13 +294,13 @@ export const getDashboardOverview = createServerFn({ method: "GET" })
       context.supabase
         .from("daily_tasks")
         .select("*")
-        .lte("due_date", now.toISOString().slice(0, 10))
+        .lte("due_date", today)
         .order("status", { ascending: true })
         .order("position", { ascending: true }),
       context.supabase
         .from("exam_targets")
         .select("*")
-        .gte("exam_date", now.toISOString().slice(0, 10))
+        .gte("exam_date", today)
         .order("exam_date", { ascending: true })
         .limit(6),
       context.supabase.from("roadmaps").select("id,created_at").eq("user_id",context.userId).gte("created_at",start90Iso),
@@ -308,11 +312,11 @@ export const getDashboardOverview = createServerFn({ method: "GET" })
     for (let i = 89; i >= 0; i--) {
       const d = new Date(now);
       d.setDate(d.getDate() - i);
-      days90.push({ date: d.toISOString().slice(0, 10), minutes: 0 });
+      days90.push({ date: shift(today,-i), minutes: 0 });
     }
     const idx = new Map(days90.map((d, i) => [d.date, i]));
     for (const s of sessions) {
-      const key = (s.started_at as string).slice(0, 10);
+      const key=day(s.started_at);
       const i = idx.get(key);
       if (i !== undefined) days90[i].minutes += Math.round((s.duration_seconds ?? 0) / 60);
     }
@@ -331,7 +335,7 @@ export const getDashboardOverview = createServerFn({ method: "GET" })
     const avgPerActiveDay = activeDays90 > 0 ? Math.round(quarterTotal / activeDays90) : 0;
 
     return {
-      activity:sessionsRes.error||plansRes.error?null:retention(plansRes.data??[],sessions,now),
+      activity:sessionsRes.error||plansRes.error?null:retention(plansRes.data??[],sessions,now,day),
       stats: statsRes.data ?? {
         xp_total: 0,
         level: 1,

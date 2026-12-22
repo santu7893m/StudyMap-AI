@@ -18,7 +18,7 @@ type Exam = {
 type Roadmap = { id: string; title: string; progress: unknown };
 
 function daysUntil(date: string): number {
-  const d = new Date(date);
+  const d = new Date(date+"T00:00:00");
   d.setHours(0, 0, 0, 0);
   const t = new Date();
   t.setHours(0, 0, 0, 0);
@@ -191,7 +191,7 @@ export function ExamCountdowns({ exams, roadmaps }: { exams: Exam[]; roadmaps: R
                     )}
                   </div>
                   <div className="mt-0.5 text-[10px] text-muted-foreground">
-                    {new Date(e.exam_date).toLocaleDateString(undefined, {
+                    {new Date(e.exam_date+"T12:00:00").toLocaleDateString(undefined, {
                       weekday: "long",
                       month: "short",
                       day: "numeric",

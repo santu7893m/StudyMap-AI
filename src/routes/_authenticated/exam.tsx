@@ -1,3 +1,4 @@
+import {ResourceSetup} from "@/components/app/Sources"
 import {ApiKey} from "@/components/app/ApiKey"
 import {aiHeaders} from "@/lib/personal-ai"
 import {timeSplit} from "@/lib/month-two";
@@ -765,7 +766,7 @@ await navigate({to:"/roadmap/$id",params:{id}})
           </div>
 
           <p className="mt-6 text-sm text-slate-300">If AI is unavailable, you’ll get a starter plan with daily tasks, reading guides and textbook PDFs where available.</p><label className="mt-4 flex items-center gap-3 text-sm"><input type="checkbox" checked={trackExam} onChange={e=>setTrackExam(e.target.checked)}/>Also track this exam under Upcoming exams</label><label className="flex flex-wrap items-center gap-2 text-sm mt-3">Exam date<input className="rounded border bg-background p-2" type="date" min={examDay(1)} max={examDay(365)} value={examDate} onChange={e=>{const n=daysUntil(e.target.value);if(n>=1&&n<=365)setDays(n)}}/></label>
-          <div className="sticky bottom-4 z-10 mt-8">
+          <ResourceSetup/><div className="sticky bottom-4 z-10 mt-8">
             <div className="rounded-2xl border border-white/10 bg-[#0B0D17]/80 p-3 backdrop-blur-xl shadow-[0_20px_60px_-15px_rgba(0,0,0,0.6)]">
               <Button
                 onClick={() => submitPlan()}

@@ -14,7 +14,7 @@ export const attachSupabaseAuth = createMiddleware({ type: 'function' }).client(
     setOwner(data.session?.user.id)
     const token = data.session?.access_token
     return next({
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      headers: token ? { "X-Study-Timezone": Intl.DateTimeFormat().resolvedOptions().timeZone, Authorization: `Bearer ${token}` } : {},
     })
   },
 )

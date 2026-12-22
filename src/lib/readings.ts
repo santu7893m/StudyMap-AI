@@ -173,7 +173,7 @@ export function reading(
   let task = practice[day % 7];
   if (
     isML ||
-    (mlIndex >= 0 && !/python|biology|chemistry|physics/i.test(course))
+    (mlIndex >= 0 && !course.trim())
   ) {
     const idx =
       mlIndex >= 0
