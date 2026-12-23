@@ -39,7 +39,11 @@ function Pdf({
         try {
           const { makePdf } = await import("@/lib/reading-pdf");
           const pdf = makePdf(name, items);
-          pdf.save(name.replace(/[^a-z0-9_-]+/gi, "-").slice(0, 75) + ".pdf");
+          const blobUrl = pdf.output("bloburl");
+          const opened = window.open(blobUrl, "_blank", "noopener,noreferrer");
+          if (!opened) {
+            pdf.save(name.replace(/[^a-z0-9_-]+/gi, "-").slice(0, 75) + ".pdf");
+          }
         } catch {
           toast.error("Could not create this PDF. Please retry.");
         } finally {

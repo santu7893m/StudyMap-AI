@@ -145,6 +145,8 @@ const runSave = useServerFn(saveRoadmapStaged);
   const [days, setDays] = useState(14);const [trackExam,setTrackExam]=useState(false);const examDate=examDay(Number.isFinite(days)?days:1)
   const [hours, setHours] = useState(3);
   const [style, setStyle] = useState<LearningStyle>("Mixed");
+  const [preferredLanguage, setPreferredLanguage] = useState("English");
+  const [resourceLanguage, setResourceLanguage] = useState("English");
 
   // Level + weak areas
   const [level, setLevel] = useState<(typeof LEVEL_OPTIONS)[number]>("Intermediate");
@@ -216,6 +218,8 @@ const [advancedOpen, setAdvancedOpen] = useState(false);
         daysLeft: days,
         hoursPerDay: hours,
         learningStyle: STYLE_TO_BACKEND[style],
+        preferredLanguage,
+        resourceLanguage,
         ...(isSurvival && {
           examType,
           marksDistribution: marksDistribution || undefined,
@@ -740,6 +744,14 @@ await navigate({to:"/roadmap/$id",params:{id}})
                   className="overflow-hidden"
                 >
                   <div className="space-y-5 border-t border-white/5 px-6 py-5">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field label="Explanation language" hint="Language for the curriculum and tutor">
+                        <Input value={preferredLanguage} onChange={(e)=>setPreferredLanguage(e.target.value)} className={inputCls} maxLength={80}/>
+                      </Field>
+                      <Field label="Resource language" hint="Preferred language for videos and articles">
+                        <Input value={resourceLanguage} onChange={(e)=>setResourceLanguage(e.target.value)} className={inputCls} maxLength={80}/>
+                      </Field>
+                    </div>
                     <Field
                       label="Important topics / chapters to focus"
                       hint="Anything you absolutely want covered well"

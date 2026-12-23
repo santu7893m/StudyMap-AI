@@ -140,6 +140,8 @@ const runSave = useServerFn(saveRoadmapStaged);
   const [hours, setHours] = useState(2);
   const [weeks, setWeeks] = useState(8);
   const [style, setStyle] = useState<LearningStyle>("Mixed");
+  const [preferredLanguage, setPreferredLanguage] = useState("English");
+  const [resourceLanguage, setResourceLanguage] = useState("English");
 
   useEffect(()=>{
 const draft=readDraft()
@@ -186,7 +188,7 @@ const [advancedOpen, setAdvancedOpen] = useState(false);
 
       // Stage 1: AI generation — snap to real ceiling when it resolves.
       const aiResult = (await runAI({headers:aiHeaders(),
-        data: { mode: "skill", skill, level, goal: enrichedGoal, hoursPerDay: hours, weeks },
+        data: { mode: "skill", skill, level, goal: enrichedGoal, hoursPerDay: hours, weeks, preferredLanguage, resourceLanguage, syllabus: focusAreas || undefined, specialRequirements: constraints || undefined },
       })) as { plan: Record<string, unknown>; title: string; courseContext: string; mode: string };
       snapTo(GEN_STAGES.aiDone);
       creepTo(GEN_SOFT_CEILINGS.resources);
@@ -216,6 +218,10 @@ const [advancedOpen, setAdvancedOpen] = useState(false);
             goal: enrichedGoal,
             hoursPerDay: hours,
             weeks,
+            preferredLanguage,
+            resourceLanguage,
+            syllabus: focusAreas || undefined,
+            specialRequirements: constraints || undefined,
           } as Record<string, unknown>,
         },
       });
@@ -551,6 +557,14 @@ await navigate({to:"/roadmap/$id",params:{id}})
                   className="overflow-hidden"
                 >
                   <div className="space-y-5 border-t border-white/5 px-6 py-5">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field label="Explanation language" hint="Language for the curriculum and tutor">
+                        <Input value={preferredLanguage} onChange={(e)=>setPreferredLanguage(e.target.value)} className={inputCls} maxLength={80}/>
+                      </Field>
+                      <Field label="Resource language" hint="Preferred language for videos and articles">
+                        <Input value={resourceLanguage} onChange={(e)=>setResourceLanguage(e.target.value)} className={inputCls} maxLength={80}/>
+                      </Field>
+                    </div>
                     <Field
                       label="Syllabus or priority topics"
                       hint="e.g. React Hooks, API integration, deployment"

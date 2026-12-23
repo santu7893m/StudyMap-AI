@@ -10,7 +10,10 @@ export function expandOutline(input:Skill,raw:Record<string,unknown>){
  if(!Array.isArray(modules)||modules.length!==Math.min(16,input.weeks))throw Error("Incomplete outline")
  const clean=(s:unknown)=>{
    if(typeof s!=="string"||!s.trim()||s.length>350||/https?:|www\./i.test(s))throw Error("Invalid outline")
-   return s.trim()
+   const value=s.trim()
+   if(/^(learn|study|practice|explore)\s+(the\s+)?(basics|basic concepts|advanced topics|concepts)$/i.test(value)||
+      /^(set a target|practice concepts|explore advanced topics)$/i.test(value)) throw Error("Generic outline topic")
+   return value
  }
  const units=modules.map(m=>{
    if(!Array.isArray(m?.concepts)||m.concepts.length<3)throw Error("Missing concepts")

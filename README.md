@@ -24,6 +24,23 @@ Build a daily study plan from a syllabus or learning goal. Follow topic videos a
 
 Without an AI provider, the app uses starter plans and self-checks. For AI features, configure a supported provider from `src/lib/ai-gateway.server.ts` in your server environment. Keep service-role and provider credentials server-side. Never prefix private credentials with VITE_.
 
+## AI providers
+
+Learners can connect their own provider key from the Atlas API-key dialog:
+
+- NVIDIA NIM (recommended for free-tier availability where the account permits it)
+- Groq
+- Google Gemini
+- OpenRouter
+- Mistral AI
+- Cerebras
+
+GitHub Models was retired by GitHub on July 30, 2026 and is not available through this application. It must not be presented as a selectable provider. Additional reviewed OpenAI-compatible providers can be added as server adapters.
+
+Provider availability and free-tier limits change. The application does not assume that a provider or model is free and does not switch to a paid model without explicit user consent. Provider credentials are encrypted server-side and bound to the authenticated account and provider.
+
+Server environment variables for provider fallback include `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `MISTRAL_API_KEY`, `CEREBRAS_API_KEY`, `NVIDIA_API_KEY` or `NVIDIA_NIM_API_KEY`, and existing provider-specific search settings. Values may contain multiple comma-separated keys for provider rotation.
+
 ## Tests
 
 Run `node tests/launch.mjs` for reminder, manifest, icon and isolation checks. The other scripts under `tests/` cover roadmap generation, reviews, resources, Atlas rendering and dashboard behavior.

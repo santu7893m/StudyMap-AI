@@ -48,7 +48,7 @@ for(const provider of Object.keys(providers)){
  await vault.restore(req,"alice")
  assert.equal(gateway.atlasConfigured(),true)
  assert.equal(model,providers[provider].model)
- assert.equal(host,({gemini:"generativelanguage.googleapis.com",groq:"api.groq.com",mistral:"api.mistral.ai",openrouter:"openrouter.ai"})[provider])
+ assert.equal(host,({gemini:"generativelanguage.googleapis.com",groq:"api.groq.com",mistral:"api.mistral.ai",openrouter:"openrouter.ai",nvidia:"integrate.api.nvidia.com",cerebras:"api.cerebras.ai"})[provider])
  assert.equal((await gateway.generateAtlasReply({prompt:"hello"})).text,model)
  req=probe
  for(status of [302,401,429,500]){

@@ -53,7 +53,7 @@ export function ApiKey({onChange}:{onChange?:()=>void}){
    }catch{if(id===attempt.current)setError("Check the key format and make sure you are signed in.")}
    finally{if(id===attempt.current)setBusy(false)}
  }}>
- <label className="block text-sm">Provider<select value={provider} disabled={busy} onChange={e=>{setProvider(e.target.value as Provider);setError("")}} className="mt-2 w-full rounded-xl border border-slate-600 bg-slate-900 p-3">{Object.entries(providers).map(([id,p])=><option key={id} value={id}>{p.label}</option>)}</select></label>
+ <label className="block text-sm">Provider<select value={provider} disabled={busy} onChange={e=>{setProvider(e.target.value as Provider);setError("")}} className="mt-2 w-full rounded-xl border border-slate-600 bg-slate-900 p-3">{Object.entries(providers).map(([id,p])=><option key={id} value={id}>{p.label}{("recommended" in p && p.recommended)?" · Recommended":""}</option>)}</select></label>
  <a className="inline-block text-sm text-teal-200 underline" target="_blank" rel="noreferrer" href={info.url}>Get a {info.label} API key</a>
  <label className="block text-sm">API key<input key={provider} name="credential" type="password" autoComplete="off" spellCheck={false} required minLength={12} maxLength={512} disabled={busy} placeholder="Paste your key here" className="mt-2 w-full rounded-xl border border-slate-600 bg-slate-900 p-3"/></label>
  <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={remember} disabled={busy} onChange={e=>setRemember(e.target.checked)}/>Remember on this browser</label>

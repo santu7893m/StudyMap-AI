@@ -3,7 +3,9 @@ export const providers = {
  groq: {label:"Groq", url:"https://console.groq.com/keys",model:"openai/gpt-oss-120b"},
  gemini: {label:"Google Gemini",url:"https://aistudio.google.com/apikey",model:"gemini-3.1-flash-lite"},
  openrouter: {label:"OpenRouter",url:"https://openrouter.ai/settings/keys",model:"openrouter/free"},
- mistral: {label:"Mistral",url:"https://console.mistral.ai/api-keys",model:"mistral-small-latest"}
+ mistral: {label:"Mistral",url:"https://console.mistral.ai/api-keys",model:"mistral-small-latest"},
+ nvidia: {label:"NVIDIA NIM",url:"https://build.nvidia.com/",model:"meta/llama-3.3-70b-instruct",recommended:true},
+ cerebras: {label:"Cerebras",url:"https://cloud.cerebras.ai/",model:"llama3.3-70b"}
 } as const
 export type Provider = keyof typeof providers
 export function parsePersonal(provider:string|null,key:string|null){

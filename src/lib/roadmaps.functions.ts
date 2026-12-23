@@ -29,6 +29,8 @@ const ExamInput = z.object({
   daysLeft: z.number().int().min(1).max(365),
   hoursPerDay: z.number().min(0.5).max(16),
   learningStyle: z.enum(["video", "textbook", "mixed"]),
+  preferredLanguage: z.string().trim().min(2).max(80).optional(),
+  resourceLanguage: z.string().trim().min(2).max(80).optional(),
   // Optional survival-mode fields (used when daysLeft <= 3)
   examType: z.string().max(80).optional(),
   marksDistribution: z.string().max(2000).optional(),
@@ -42,9 +44,37 @@ const SkillInput = z.object({
   goal: z.string().min(1).max(8000),
   hoursPerDay: z.number().min(0.5).max(16),
   weeks: z.number().int().min(1).max(104),
+  preferredLanguage: z.string().trim().min(2).max(80).optional(),
+  resourceLanguage: z.string().trim().min(2).max(80).optional(),
+  syllabus: z.string().trim().max(200000).optional(),
+  specialRequirements: z.string().trim().max(8000).optional(),
 });
 
 const GenerateInput = z.discriminatedUnion("mode", [ExamInput, SkillInput]);
+
+const RoadmapTopicSchema = z.object({
+  title: z.string().trim().min(3).max(300),
+  difficulty: z.enum(["easy", "medium", "hard"]).optional(),
+  chapters: z.array(z.string()).optional(),
+}).passthrough();
+
+const RoadmapDaySchema = z.object({
+  day: z.number().int().positive(),
+  label: z.string().trim().min(1).max(300),
+  estimatedHours: z.number().positive().optional(),
+  topics: z.array(RoadmapTopicSchema).default([]),
+}).passthrough();
+
+const RoadmapPhaseSchema = z.object({
+  name: z.string().trim().min(1).max(300),
+  days: z.array(RoadmapDaySchema).default([]),
+}).passthrough();
+
+const RoadmapPlanSchema = z.object({
+  title: z.string().trim().min(1).max(300).optional(),
+  summary: z.string().trim().min(1).max(3000).optional(),
+  phases: z.array(RoadmapPhaseSchema).min(1),
+}).passthrough();
 
 // RESOURCE_SAFETY_RULES replaced by RESOURCE_CURATION_DIRECTIVE from resource-curation-prompt.ts
 // The full directive enforces targeted platform querying, recency filtering,
@@ -205,6 +235,8 @@ SUBJECT: ${input.subject}
 DAYS UNTIL EXAM: ${input.daysLeft}
 DAILY STUDY HOURS AVAILABLE: ${input.hoursPerDay}
 PREFERRED LEARNING STYLE: ${input.learningStyle}
+PREFERRED EXPLANATION LANGUAGE: ${input.preferredLanguage ?? "English"}
+PREFERRED RESOURCE LANGUAGE: ${input.resourceLanguage ?? input.preferredLanguage ?? "English"}
 
 SYLLABUS:
 ${input.syllabus}
@@ -278,6 +310,10 @@ CURRENT LEVEL: ${input.level}
 GOAL: ${input.goal}
 HOURS PER DAY: ${input.hoursPerDay}
 TOTAL WEEKS: ${input.weeks}
+PREFERRED EXPLANATION LANGUAGE: ${input.preferredLanguage ?? "English"}
+PREFERRED RESOURCE LANGUAGE: ${input.resourceLanguage ?? input.preferredLanguage ?? "English"}
+OPTIONAL SYLLABUS / SOURCE MATERIAL: ${input.syllabus ?? "Not provided"}
+SPECIAL REQUIREMENTS: ${input.specialRequirements ?? "None"}
 
 Rules:
 - FIRST, pick ONE definitive book / course / official documentation that takes a learner from ${input.level} all the way to the goal. Prefer real, widely-recommended resources (e.g. Python → "Automate the Boring Stuff" or official docs; React → official react.dev; ML → "Hands-On ML" by Géron; Rust → "The Rust Programming Language" book; CAD/Fusion 360 → Autodesk official tutorials). Return the single MOST important one.
@@ -511,7 +547,10 @@ try{
     }
 
 
-const valid=isSurvival?asArray(plan.highPriorityTopics).some(t=>t&&typeof t==="object"):asArray(plan.phases).some(p=>asArray((p as Record<string,unknown>).days).some(d=>asArray((d as Record<string,unknown>).topics).length>0))
+const valid=isSurvival
+  ? asArray(plan.highPriorityTopics).some(t=>t&&typeof t==="object")
+  : RoadmapPlanSchema.safeParse(plan).success &&
+    asArray(plan.phases).some(p=>asArray((p as Record<string,unknown>).days).some(d=>asArray((d as Record<string,unknown>).topics).length>0))
 if(valid)return {plan,title}
 }catch(error){
 console.warn("[roadmap] Using rule-based schedule",error instanceof Error&&error.message.startsWith("Atlas is currently unavailable")?"missing provider":"AI unavailable")

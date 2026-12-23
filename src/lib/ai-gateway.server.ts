@@ -68,6 +68,12 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
     baseURL: "https://api.cerebras.ai/v1",
     model: "llama-3.3-70b",
   },
+  {
+    name: "nvidia",
+    envVars: ["NVIDIA_API_KEY", "NVIDIA_NIM_API_KEY"],
+    baseURL: "https://integrate.api.nvidia.com/v1",
+    model: "meta/llama-3.3-70b-instruct",
+  },
 ];
 
 function getOrderedProviders(): ProviderConfig[] {
@@ -241,11 +247,10 @@ export async function generateTextWithFallback(args: GenerateArgs): Promise<{
         `[ai] ✗ ${attempt.provider} (${attempt.model}) [attempt ${i + 1}/${attempts.length}] — ${retriable ? "rotating" : "non-retriable"}`,
       );
       errors.push(`${attempt.provider}`);
-      if (!retriable && i < attempts.length - 1) {
-        // Still try next provider even for non-retriable — user wants
-        // anything that works. Continue.
-        continue;
-      }
+      const retryDelay = retriable
+        ? Math.round((250 * 2 ** i + Math.random() * 250))
+        : 0;
+      if (retryDelay) await new Promise((resolve) => setTimeout(resolve, retryDelay));
       continue;
     }
   }
