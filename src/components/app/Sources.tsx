@@ -173,7 +173,7 @@ export function ResourceSetup() {
           {web
             ? engines[web].name +
               " searches for readings, open textbooks and videos."
-            : "Connect a web search key for topic readings, YouTube lessons and a course textbook. AI keys only power study content."}{" "}
+            : "Free lookup uses course and topic names to find MIT Learn videos, Wikipedia readings and open textbooks. Add a search key for wider coverage."}{" "}
           {video ? "YouTube is connected for video search." : ""}
         </p>
         {!web && (

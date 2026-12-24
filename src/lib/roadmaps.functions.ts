@@ -1,7 +1,7 @@
-import {subjectSections} from "./course-sections.server"
+import {requireRoadmapKey,PersonalProviderError} from "./ai-gateway.server"
 import {outlinePrompt,expandOutline} from "./curriculum"
 import {languages,type Language} from "./month-two";
-import {starterPlan} from "./starter-plan";
+
 import { createServerFn } from "@tanstack/react-start";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -29,6 +29,8 @@ const ExamInput = z.object({
   daysLeft: z.number().int().min(1).max(365),
   hoursPerDay: z.number().min(0.5).max(16),
   learningStyle: z.enum(["video", "textbook", "mixed"]),
+  preferredLanguage: z.string().trim().min(2).max(80).optional(),
+  resourceLanguage: z.string().trim().min(2).max(80).optional(),
   // Optional survival-mode fields (used when daysLeft <= 3)
   examType: z.string().max(80).optional(),
   marksDistribution: z.string().max(2000).optional(),
@@ -42,9 +44,37 @@ const SkillInput = z.object({
   goal: z.string().min(1).max(8000),
   hoursPerDay: z.number().min(0.5).max(16),
   weeks: z.number().int().min(1).max(104),
+  preferredLanguage: z.string().trim().min(2).max(80).optional(),
+  resourceLanguage: z.string().trim().min(2).max(80).optional(),
+  syllabus: z.string().trim().max(200000).optional(),
+  specialRequirements: z.string().trim().max(8000).optional(),
 });
 
 const GenerateInput = z.discriminatedUnion("mode", [ExamInput, SkillInput]);
+
+const RoadmapTopicSchema = z.object({
+  title: z.string().trim().min(1).max(350),
+  difficulty: z.enum(["easy", "medium", "hard"]).optional(),
+  chapters: z.array(z.string()).optional(),
+}).passthrough();
+
+const RoadmapDaySchema = z.object({
+  day: z.number().int().positive(),
+  label: z.string().trim().min(1).max(350),
+  estimatedHours: z.number().positive().optional(),
+  topics: z.array(RoadmapTopicSchema).default([]),
+}).passthrough();
+
+const RoadmapPhaseSchema = z.object({
+  name: z.string().trim().min(1).max(400),
+  days: z.array(RoadmapDaySchema).default([]),
+}).passthrough();
+
+const RoadmapPlanSchema = z.object({
+  title: z.string().trim().min(1).max(300).optional(),
+  summary: z.string().trim().min(1).max(3000).optional(),
+  phases: z.array(RoadmapPhaseSchema).min(1),
+}).passthrough();
 
 // RESOURCE_SAFETY_RULES replaced by RESOURCE_CURATION_DIRECTIVE from resource-curation-prompt.ts
 // The full directive enforces targeted platform querying, recency filtering,
@@ -101,6 +131,8 @@ function buildSurvivalPrompt(input: z.infer<typeof ExamInput>) {
   return `You are an elite exam strategist helping a student who has only ${input.daysLeft} day(s) and ${input.hoursPerDay} hour(s)/day before their exam. Produce a tightly prioritized "Exam Survival Guide" based STRICTLY on the syllabus they uploaded — never invent topics outside it.
 
 SUBJECT: ${input.subject}
+PREFERRED EXPLANATION LANGUAGE: ${input.preferredLanguage ?? "English"}
+PREFERRED RESOURCE LANGUAGE: ${input.resourceLanguage ?? "English"}
 EXAM TYPE: ${input.examType ?? "Not specified"}
 EXAM CATEGORY (auto-detected): ${category.toUpperCase()} ${isCompetitive ? "→ generate OBJECTIVE / MCQ questions" : "→ generate LONG THEORY questions with detailed answers"}
 DAYS LEFT: ${input.daysLeft}
@@ -205,6 +237,8 @@ SUBJECT: ${input.subject}
 DAYS UNTIL EXAM: ${input.daysLeft}
 DAILY STUDY HOURS AVAILABLE: ${input.hoursPerDay}
 PREFERRED LEARNING STYLE: ${input.learningStyle}
+PREFERRED EXPLANATION LANGUAGE: ${input.preferredLanguage ?? "English"}
+PREFERRED RESOURCE LANGUAGE: ${input.resourceLanguage ?? input.preferredLanguage ?? "English"}
 
 SYLLABUS:
 ${input.syllabus}
@@ -278,6 +312,10 @@ CURRENT LEVEL: ${input.level}
 GOAL: ${input.goal}
 HOURS PER DAY: ${input.hoursPerDay}
 TOTAL WEEKS: ${input.weeks}
+PREFERRED EXPLANATION LANGUAGE: ${input.preferredLanguage ?? "English"}
+PREFERRED RESOURCE LANGUAGE: ${input.resourceLanguage ?? input.preferredLanguage ?? "English"}
+OPTIONAL SYLLABUS / SOURCE MATERIAL: ${input.syllabus ?? "Not provided"}
+SPECIAL REQUIREMENTS: ${input.specialRequirements ?? "None"}
 
 Rules:
 - FIRST, pick ONE definitive book / course / official documentation that takes a learner from ${input.level} all the way to the goal. Prefer real, widely-recommended resources (e.g. Python → "Automate the Boring Stuff" or official docs; React → official react.dev; ML → "Hands-On ML" by Géron; Rust → "The Rust Programming Language" book; CAD/Fusion 360 → Autodesk official tutorials). Return the single MOST important one.
@@ -479,11 +517,13 @@ async function prefetchPlanResources(
 }
 
 async function buildStudyPlan(data:z.infer<typeof GenerateInput>):Promise<{plan:Record<string,unknown>;title:string}>{
+requireRoadmapKey()
 try{
     const isSurvival = data.mode === "exam" && data.daysLeft <= 3;
     if(data.mode==="skill"){
       const outline=await generatePlanJson(outlinePrompt(data))
       const plan=expandOutline(data,outline)
+      RoadmapPlanSchema.parse(plan)
       return {plan,title:plan.title}
     }
     const prompt = isSurvival
@@ -511,22 +551,16 @@ try{
     }
 
 
-const valid=isSurvival?asArray(plan.highPriorityTopics).some(t=>t&&typeof t==="object"):asArray(plan.phases).some(p=>asArray((p as Record<string,unknown>).days).some(d=>asArray((d as Record<string,unknown>).topics).length>0))
-if(valid)return {plan,title}
+const valid=isSurvival
+  ? z.array(z.object({topic:z.string().trim().min(1)})).min(1).safeParse(plan.highPriorityTopics).success
+  : RoadmapPlanSchema.safeParse(plan).success &&
+    asArray(plan.phases).some(p=>asArray((p as Record<string,unknown>).days).some(d=>asArray((d as Record<string,unknown>).topics).length>0))
+if(valid&&plan.generation!=="rules")return {plan,title}
 }catch(error){
-console.warn("[roadmap] Using rule-based schedule",error instanceof Error&&error.message.startsWith("Atlas is currently unavailable")?"missing provider":"AI unavailable")
+ if(error instanceof PersonalProviderError)throw error
+ console.warn("[roadmap] AI response could not be validated")
 }
-if(data.mode==="skill"&&!data.goal.includes("SPECIFIC TOPICS / FOCUS AREAS:")&&!/^(accounting|spanish|astronomy|java|economics|machine learning|python|web development|data science|sql|javascript)$|robot/i.test(data.skill)){
- const sections=await subjectSections(data.skill).catch(()=>[])
- if(sections.length>=3){
-   const goal=data.goal+(data.goal.includes("--- ADDITIONAL CONTEXT ---")?"":"\n--- ADDITIONAL CONTEXT ---")+"\nSPECIFIC TOPICS / FOCUS AREAS:\n"+sections.join("\n")
-   const plan=starterPlan({...data,goal})
-   plan.summary+=" Topics adapted from Wikipedia sections for "+data.skill+"."
-   return {plan,title:plan.title}
- }
-}
-const plan=starterPlan(data)
-return {plan,title:plan.title}
+throw new Error("The AI returned an incomplete roadmap. No plan was saved. Retry or choose another provider.")
 }
 export const generateRoadmap = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -586,7 +620,11 @@ export const generateRoadmapAI = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((data: unknown) => StagedAIInput.parse(data))
   .handler(async ({ data }) => {
-    const { plan, title } = await buildStudyPlan(data);
+    const result=await buildStudyPlan(data).catch((error:unknown)=>({
+      failure:error instanceof Error?error.message:"Generation failed. Retry or change providers."
+    }))
+    if("failure" in result)return {failure:result.failure}
+    const {plan,title}=result
     const courseContext = data.mode === "exam" ? data.subject : `${data.skill} (${data.level})`;
 
     return { plan: plan as Record<string, any>, title, courseContext, mode: data.mode };
@@ -640,6 +678,8 @@ export const saveRoadmapStaged = createServerFn({ method: "POST" })
       throw new Error("You must be signed in to save a roadmap.");
     }
 
+    requireRoadmapKey()
+    if(data.plan.generation==="rules")throw new Error("Starter plans cannot be saved. Generate a new AI roadmap.")
     const { data: row, error } = await context.supabase
       .from("roadmaps")
       .insert({

@@ -35,7 +35,7 @@ const code=src.slice(src.indexOf(start),src.indexOf(end,src.indexOf(start))).rep
 const js=ts.transpileModule(code,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText
 return new Function("z","createServerFn","requireSupabaseAuth",...Object.keys(params),js+"\nreturn "+name)(z,builder,{},...Object.values(params))
 }
-const save=handler("const SaveRoadmapInput","export const listRoadmaps","saveRoadmapStaged")
+const save=handler("const SaveRoadmapInput","export const listRoadmaps","saveRoadmapStaged",{requireRoadmapKey:()=>{}})
 const db={roadmaps:[],exam_targets:[]}
 const ctx={userId:"owner",supabase:{from(name){
 const table=db[name],filters={}
@@ -45,7 +45,9 @@ then(resolve){resolve(item?this.single():{data:table.filter(row=>Object.entries(
 maybeSingle(){return {data:table.find(row=>row.id===filters.id&&row.user_id===filters.user_id)}},
 single(){if(table.some(row=>row.id===item.id))return {error:{code:"23505"}};table.push(item);return {data:item}}}
 }}}
-const data={requestId:crypto.randomUUID(),title:"Physics",mode:"exam",input:{subject:"Physics"},plan:exam,trackDate:"2027-01-06"}
+const data={requestId:crypto.randomUUID(),title:"Physics",mode:"exam",input:{subject:"Physics"},plan:{...exam,generation:"ai"},trackDate:"2027-01-06"}
+await assert.rejects(save({...data,plan:exam},ctx),/Starter plans/)
+assert.equal(db.roadmaps.length,0)
 await Promise.all([save(data,ctx),save(data,ctx)])
 assert.equal(db.roadmaps.length,1)
 assert.equal(db.exam_targets.length,1)

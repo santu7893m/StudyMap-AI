@@ -8,10 +8,10 @@ import {testConnection} from "@/lib/roadmaps.functions"
 import {supabase} from "@/integrations/supabase/client"
 import {subscribe,isSaved,connect,connectionHeaders,currentProvider,parsePersonal,providers,type Provider} from "@/lib/personal-ai"
 
-export function ApiKey({onChange}:{onChange?:()=>void}){
+export function ApiKey({onChange,compact=false}:{onChange?:()=>void;compact?:boolean}){
  const active=useSyncExternalStore(subscribe,currentProvider,()=>undefined)
  const [remember,setRemember]=useState(true)
- const [provider,setProvider]=useState<Provider>(active??"groq")
+ const [provider,setProvider]=useState<Provider>(active??"nvidia")
  const [open,setOpen]=useState(false)
  const [busy,setBusy]=useState(false)
  const [error,setError]=useState("")
@@ -30,7 +30,7 @@ export function ApiKey({onChange}:{onChange?:()=>void}){
    qc.invalidateQueries({queryKey:["atlas-status"]})
  }
  const info=providers[provider]
- return <><Dialog open={open} onOpenChange={next=>{if(busy)return;setProvider(active??"groq");setOpen(next);attempt.current++;setBusy(false);setError("")}}>
+ return <><Dialog open={open} onOpenChange={next=>{if(busy)return;setProvider(active??"nvidia");setOpen(next);attempt.current++;setBusy(false);setError("")}}>
  <DialogTrigger type="button" className="inline-flex items-center gap-2 rounded-xl border border-teal-300/25 bg-teal-300/5 px-3 py-2 text-sm font-medium text-teal-200 hover:bg-teal-300/10">
  <KeyRound size={16}/>{active?providers[active].label+" connected":"Connect AI"}</DialogTrigger>
  <DialogContent className="max-h-[90dvh] overflow-y-auto rounded-2xl bg-[#101927] text-slate-100">
@@ -53,7 +53,7 @@ export function ApiKey({onChange}:{onChange?:()=>void}){
    }catch{if(id===attempt.current)setError("Check the key format and make sure you are signed in.")}
    finally{if(id===attempt.current)setBusy(false)}
  }}>
- <label className="block text-sm">Provider<select value={provider} disabled={busy} onChange={e=>{setProvider(e.target.value as Provider);setError("")}} className="mt-2 w-full rounded-xl border border-slate-600 bg-slate-900 p-3">{Object.entries(providers).map(([id,p])=><option key={id} value={id}>{p.label}</option>)}</select></label>
+ <label className="block text-sm">Provider<select value={provider} disabled={busy} onChange={e=>{setProvider(e.target.value as Provider);setError("")}} className="mt-2 w-full rounded-xl border border-slate-600 bg-slate-900 p-3">{Object.entries(providers).map(([id,p])=><option key={id} value={id}>{p.label}{('recommended' in p && p.recommended)?' (Recommended)':''}</option>)}</select></label>
  <a className="inline-block text-sm text-teal-200 underline" target="_blank" rel="noreferrer" href={info.url}>Get a {info.label} API key</a>
  <label className="block text-sm">API key<input key={provider} name="credential" type="password" autoComplete="off" spellCheck={false} required minLength={12} maxLength={512} disabled={busy} placeholder="Paste your key here" className="mt-2 w-full rounded-xl border border-slate-600 bg-slate-900 p-3"/></label>
  <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={remember} disabled={busy} onChange={e=>setRemember(e.target.checked)}/>Remember on this browser</label>
@@ -61,5 +61,14 @@ export function ApiKey({onChange}:{onChange?:()=>void}){
  {error&&<p role="alert" className="text-sm text-rose-300">{error}</p>}
  <button className="w-full rounded-xl bg-teal-300 p-3 font-semibold text-slate-950 disabled:opacity-60" disabled={busy}>{busy?"Testing…":"Test and connect"}</button>
  </form>
- </DialogContent></Dialog><Sources/></>
+ </DialogContent></Dialog>{!compact&&<Sources/>}</>
+}
+
+export function RoadmapConnection(){
+ const active=useSyncExternalStore(subscribe,currentProvider,()=>undefined)
+ return <section className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-teal-300/30 bg-teal-300/5 p-5">
+ <div className="min-w-0 flex-1 basis-56"><h3 className="font-semibold">Personal AI key required</h3>
+ <p className="mt-1 text-sm leading-6 text-slate-300">{active?"Your roadmap will use "+providers[active].label+". If generation fails, you can retry or switch providers.":"Connect and test your key to enable generation. Search keys are optional."}</p></div>
+ <ApiKey compact/>
+ </section>
 }

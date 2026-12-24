@@ -911,7 +911,7 @@ const level=difficulty==="beginner"||difficulty==="intermediate"||difficulty==="
                                     ))}
                                   </ul>
                                 )}
-                                <TopicReading roadmapId={roadmapId} topicId={key} level={level} course={courseContext} topic={topic} week={pi} day={di}/>
+                                <TopicReading preferredLanguage={(input as {preferredLanguage?:string})?.preferredLanguage} resourceLanguage={(input as {resourceLanguage?:string})?.resourceLanguage} roadmapId={roadmapId} topicId={key} level={level} course={courseContext} topic={topic} week={pi} day={di}/>
                               </div>
                             </div>
                           </motion.div>

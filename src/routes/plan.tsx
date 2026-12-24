@@ -219,7 +219,7 @@ function Planner() {
             </p>
             <p className="text-sm text-slate-300">
               This starter schedule uses your inputs. After sign-in, review your
-              details and generate a roadmap. If AI is unavailable, you’ll get a starter plan with tasks and reading guides.
+              details and connect a personal AI key to generate a roadmap.
             </p>
             {Array.from({ length: Math.min(3, days) }, (_, i) => {
               const topics = draft.detail

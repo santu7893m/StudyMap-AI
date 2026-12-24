@@ -1,5 +1,7 @@
 import {selectAccount} from "./discovery.ts"
 export const providers = {
+ cerebras: {label:"Cerebras",url:"https://cloud.cerebras.ai/",model:"gpt-oss-120b"},
+ nvidia: {recommended:true,label:"NVIDIA",url:"https://build.nvidia.com/meta/llama-3_3-70b-instruct",model:"meta/llama-3.3-70b-instruct"},
  groq: {label:"Groq", url:"https://console.groq.com/keys",model:"openai/gpt-oss-120b"},
  gemini: {label:"Google Gemini",url:"https://aistudio.google.com/apikey",model:"gemini-3.1-flash-lite"},
  openrouter: {label:"OpenRouter",url:"https://openrouter.ai/settings/keys",model:"openrouter/free"},

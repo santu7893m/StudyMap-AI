@@ -1,4 +1,6 @@
 import { libraryBook } from "./open-library.server";
+import { openVideo, openArticle } from "./open-lessons.server";
+import { isPaidOrUpsellHost } from "./url-validation";
 import { accept, rank, type Level } from "./quality";
 import { verify } from "./quality.server";
 import { getRequest } from "@tanstack/react-start/server";
@@ -63,18 +65,28 @@ export async function discover(
   wantSite: boolean,
   level: Level = "any",
   avoid: string[] = [],
+  lookup = "",
+  resourceLanguage="English",
 ) {
   const headers = getRequest().headers;
   const key = async (source: Source) => {
     const token = headers.get("x-study-" + source);
     return token ? openSource(user, source, token) : undefined;
   };
+  let invalidKey = false;
   const [youtube, engine] = await Promise.all([
-    key("youtube"),
-    webConnection(user),
+    key("youtube").catch(() => {
+      invalidKey = true;
+      return undefined;
+    }),
+    webConnection(user).catch(() => {
+      invalidKey = true;
+      return undefined;
+    }),
   ]);
+  const focus = lookup.trim() || topic;
   const query =
-    searchTerms(course, topic).slice(0, 335) +
+    searchTerms(course, focus).slice(0, 335) + (/^english$/i.test(resourceLanguage)?"":" "+resourceLanguage) +
     (level === "any" ? "" : " " + level);
   const web = async (video: boolean): Promise<Hit[]> => {
     const q = query + (video ? " lesson" : " explanation examples");
@@ -113,7 +125,7 @@ export async function discover(
             "https://www.youtube.com/watch?v=" + hit.id?.videoId,
             hit.snippet?.title,
           );
-          if (v && accept(v, avoid) && matchesTopic(topic, v.title)) return v;
+          if (v && accept(v, avoid) && matchesTopic(focus, v.title)) return v;
         }
       } catch (error) {
         if (!engine) throw error;
@@ -128,7 +140,7 @@ export async function discover(
           "https://www.youtube.com/oembed?format=json&url=" +
             encodeURIComponent(v.url),
         );
-        if (matchesTopic(topic, info.title))
+        if (matchesTopic(focus, info.title))
           return { ...v, title: String(info.title) };
       } catch {}
     }
@@ -141,6 +153,7 @@ export async function discover(
         const url = new URL(hit.url ?? "");
         if (
           url.protocol !== "https:" ||
+          isPaidOrUpsellHost(url.href) ||
           url.username ||
           url.password ||
           url.pathname.length < 2 ||
@@ -150,7 +163,7 @@ export async function discover(
         if (
           hit.title &&
           accept({ title: hit.title, url: url.href }, avoid) &&
-          matchesTopic(topic, hit.title)
+          matchesTopic(focus, hit.title)
         )
           return { url: url.href, title: hit.title };
       } catch {}
@@ -172,6 +185,7 @@ export async function discover(
       new TextEncoder().encode(
         JSON.stringify([
           kind,
+          focus,resourceLanguage,
           course.trim().toLowerCase(),
           topic.trim().toLowerCase(),
           level,
@@ -191,7 +205,7 @@ export async function discover(
         const item = (await cached.json()) as { title: string; url: string };
         if (
           accept(item, avoid) &&
-          matchesTopic(topic, item.title) &&
+          matchesTopic(focus, item.title) &&
           matchesTopic(course, item.title)
         )
           return item;
@@ -219,17 +233,33 @@ export async function discover(
     }
     return item;
   }
+  let failed = invalidKey;
   const [clip, article] = await Promise.allSettled([
-    shared("video", video),
-    shared("article", site),
+    shared("video", async () => {
+      const match = await video().catch(() => {
+        if (youtube || engine) failed = true;
+        return null;
+      });
+      if (match) return match;
+      const clip = await openVideo(focus, avoid);
+      return clip || (focus !== topic ? openVideo(topic, avoid) : null);
+    }),
+    shared("article", async () => {
+      const match = await site().catch(() => {
+        if (engine) failed = true;
+        return null;
+      });
+      return match ?? openArticle(course, focus, avoid);
+    }),
   ]);
   return {
     clip: clip.status === "fulfilled" ? clip.value : null,
     article: article.status === "fulfilled" ? article.value : null,
     failed:
-      !!(youtube || engine) &&
-      ((wantVideo && clip.status === "rejected") ||
-        (wantSite && !!engine && article.status === "rejected")),
+      failed ||
+      (!!(youtube || engine) &&
+        ((wantVideo && clip.status === "rejected") ||
+          (wantSite && !!engine && article.status === "rejected"))),
   };
 }
 

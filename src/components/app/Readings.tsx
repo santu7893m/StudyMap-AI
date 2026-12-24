@@ -10,7 +10,7 @@ import { lessonSubject, matchesTopic } from "@/lib/curriculum";
 import { useEffect, useRef, useSyncExternalStore, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
-import { getAtlasStatus } from "@/lib/roadmaps.functions";
+
 import { explainReading, findVideo, findBook } from "@/lib/reading.functions";
 import { directVideo, lessonVideo } from "@/lib/video-lesson";
 import { Youtube } from "lucide-react";
@@ -36,11 +36,18 @@ function Pdf({
       disabled={busy}
       onClick={async () => {
         setBusy(true);
+        const preview=window.open("about:blank","_blank");
+        if(preview)preview.opener=null;
         try {
           const { makePdf } = await import("@/lib/reading-pdf");
           const pdf = makePdf(name, items);
-          pdf.save(name.replace(/[^a-z0-9_-]+/gi, "-").slice(0, 75) + ".pdf");
+          if(preview&&!preview.closed){
+            const url=URL.createObjectURL(pdf.output("blob"))
+            preview.location.replace(url)
+            window.setTimeout(()=>URL.revokeObjectURL(url),300000)
+          }else if(!preview)pdf.save(name.replace(/[^a-z0-9_-]+/gi, "-").slice(0, 75) + ".pdf");
         } catch {
+          preview?.close();
           toast.error("Could not create this PDF. Please retry.");
         } finally {
           setBusy(false);
@@ -139,7 +146,7 @@ export function CourseReading({
           ? "Web search connected. Lessons load as you scroll."
           : sources.includes("youtube")
             ? "YouTube connected. Add a web search key for more readings and books."
-            : "For more videos and readings, connect a search key in Resource settings. Your AI key is separate."}
+            : "MIT Learn and Wikipedia receive course and topic names for free lookups. Connect a search key for wider coverage."}
       </p>
     </section>
   );
@@ -220,7 +227,7 @@ export function ChapterReading({
       <Pdf
         items={items}
         name={course + " - " + name}
-        label="Download chapter guide PDF"
+        label="Open chapter guide PDF"
       />
     </div>
   );
@@ -260,6 +267,7 @@ async function findArticle(course: string, topic: string) {
 export function TopicReading({
   roadmapId,
   topicId,
+  preferredLanguage="English",resourceLanguage="English",
   level = "any",
   course,
   topic,
@@ -270,11 +278,12 @@ export function TopicReading({
   topic: Lesson;
   roadmapId?: string | null;
   topicId: string;
-  level?: Level;
+  preferredLanguage?:string;resourceLanguage?:string;level?: Level;
   week: number;
   day: number;
 }) {
-  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const saved = useRef<{ id: string; blob: Blob } | null>(null);
   const base = reading(course, topic, week, day);
   const subject = lessonSubject(course, topic.title);
   const sources = useSyncExternalStore(subscribeSources, getSources, () => "");
@@ -316,9 +325,13 @@ export function TopicReading({
       ? candidate
       : undefined);
   const fetchVideo = useServerFn(findVideo);
+  const lookup =
+    typeof topic.lookup === "string" ? topic.lookup.trim().slice(0, 100) : "";
+
   const extra = useQuery({
     queryKey: [
-      "lesson-video",
+      "lesson-video",resourceLanguage,
+      lookup,
       course,
       subject,
       level,
@@ -326,9 +339,7 @@ export function TopicReading({
       !!selected,
       !!selected?.article,
     ],
-    enabled:
-      (visible || open) &&
-      (!selected || (!selected.article && !!webSource(sources))),
+    enabled: visible && (!selected || !selected.article),
     retry: false,
     staleTime: 3600000,
     queryFn: () =>
@@ -338,8 +349,9 @@ export function TopicReading({
           course: course.slice(0, 150),
           topic: subject.slice(0, 250),
           level,
+          lookup,resourceLanguage,
           video: !selected,
-          site: !selected?.article && !!webSource(sources),
+          site: !selected?.article,
         },
       }),
   });
@@ -356,37 +368,12 @@ export function TopicReading({
     rawClip,
   );
   const clip = video.item;
-  const check = useServerFn(getAtlasStatus);
-  const status = useQuery({
-    queryKey: ["atlas-status"],
-    queryFn: () => check({ headers: aiHeaders() }),
-    enabled: open,
-    staleTime: 60000,
-    retry: false,
-  });
   const generate = useServerFn(explainReading);
-  const ai = useQuery({
-    queryKey: ["reading", course, topic.title, base.title],
-    queryFn: () =>
-      generate({
-        headers: aiHeaders(),
-        data: {
-          course: course.slice(0, 400),
-          topic: subject.slice(0, 500),
-        },
-      }),
-    enabled: open && !!status.data?.configured,
-    staleTime: Infinity,
-    retry: false,
-  });
   const article = useQuery({
     queryKey: ["reference", course, subject],
     queryFn: () => findArticle(course, subject),
     enabled:
-      (visible || open) &&
-      !rawClip?.article &&
-      !extra.data?.article &&
-      !extra.isFetching,
+      visible && !rawClip?.article && !extra.data?.article && !extra.isFetching,
     staleTime: Infinity,
     retry: false,
   });
@@ -421,15 +408,74 @@ export function TopicReading({
     topic.chapters?.join("\n") ||
     "Explain " + subject + " and work through one example from your course.";
 
-  const item = {
-    ...base,
-    site: site || "",
-    body:
-      ai.data ||
-      (site === article.data?.site && article.data?.body) ||
-      (exact ? base.body : "") ||
-      fallback,
-  };
+  async function readPaper() {
+    if (busy) return;
+    const tab = window.open("about:blank", "_blank");
+    if (tab) {
+      tab.opener = null;
+      tab.document.title = "Preparing PDF";
+      tab.document.body.textContent = "Preparing your study document…";
+      tab.document.body.style.cssText =
+        "text-align:center;padding:15vh 1rem;font:20px Georgia,serif;color:black;background:white";
+    }
+    setBusy(true);
+    try {
+      const id = JSON.stringify([roadmapId, topicId, course, subject,preferredLanguage]);
+      let blob = saved.current?.id === id ? saved.current.blob : null;
+      if (!blob) {
+        const [{ topicPaper }, answer] = await Promise.all([
+          import("@/lib/topic-paper"),
+          generate({
+            headers: aiHeaders(),
+            data: {
+              course: course.slice(0, 400),
+              topic: subject.slice(0, 500),preferredLanguage,
+            },
+          }).catch(() => null),
+        ]);
+        const ai = answer?.trim();
+        const wiki = site === article.data?.site ? article.data : undefined;
+        const body =
+          ai ||
+          [
+            wiki?.body || (exact ? base.body : "") || fallback,
+            "## Practice",
+            base.exercise,
+          ].join("\n\n");
+        if (!ai)
+          toast.info(
+            "AI unavailable. Opening a study guide. Check your AI connection and retry for a new document.",
+          );
+        blob = await topicPaper({
+          course,
+          title: subject,
+          body,
+          ai: !!ai,
+          reference:
+            site && !web.broken
+              ? {
+                  url: site,
+                  title: wiki
+                    ? wiki.title + " - Wikipedia contributors, CC BY-SA"
+                    : web.item?.title || subject,
+                }
+              : undefined,
+        });
+        if (ai) saved.current = { id, blob };
+      }
+      const url = URL.createObjectURL(blob);
+      if (tab && !tab.closed) tab.location.replace(url);
+      else if (!tab) window.location.assign(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 300000);
+    } catch {
+      tab?.close();
+      toast.error(
+        "Could not typeset this document. Retry to generate a fresh PDF.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <div ref={root} className="mt-3 text-sm">
       <div className="grid gap-2 sm:grid-cols-2">
@@ -459,7 +505,7 @@ export function TopicReading({
                   ? "Search unavailable. Check your search key or quota."
                   : sources
                     ? "No matching video found."
-                    : "Add a YouTube or web search key for a video."}
+                    : "No matching public lecture. Connect YouTube or web search for more options."}
             </p>
           )}
           {video.tools}
@@ -506,21 +552,23 @@ export function TopicReading({
           {web.tools}
         </div>
       </div>
-      {!clip && visible && !extra.isFetching && (
-        <div className="mt-2 flex gap-3">
-          <Sources />
-          <button
-            type="button"
-            className="underline"
-            onClick={() => {
-              void extra.refetch();
-              void article.refetch();
-            }}
-          >
-            Retry
-          </button>
-        </div>
-      )}
+      {(!clip || !site || web.broken || video.broken) &&
+        visible &&
+        !extra.isFetching && (
+          <div className="mt-2 flex gap-3">
+            <Sources />
+            <button
+              type="button"
+              className="underline"
+              onClick={() => {
+                void extra.refetch();
+                void article.refetch();
+              }}
+            >
+              Retry
+            </button>
+          </div>
+        )}
       <TopicQuiz
         roadmapId={roadmapId}
         topicId={topicId}
@@ -531,68 +579,20 @@ export function TopicReading({
         <button
           type="button"
           className={chip}
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
+
+          disabled={busy}
+          aria-busy={busy}
+          onClick={readPaper}
         >
           <FileText size={15} />
-          {open ? "Close document" : "Read document"}
+          {busy ? "Preparing PDF…" : "Read document (PDF)"}
         </button>
+        {base.doc && (
+          <a className={chip} href={base.doc} target="_blank" rel="noreferrer">
+            Course notes PDF
+          </a>
+        )}
       </div>
-      {open && (
-        <article className="mt-3 space-y-3 rounded-xl border p-4 leading-relaxed [overflow-wrap:anywhere]">
-          <h5 className="text-base font-bold">{item.title}</h5>
-          {ai.isFetching || article.isFetching ? (
-            <p role="status">Preparing your reading…</p>
-          ) : null}
-          {item.body && <p className="whitespace-pre-line">{item.body}</p>}
-          {ai.data ? (
-            <p className="text-xs text-muted-foreground">
-              AI study notes · Check important details against your textbook.
-            </p>
-          ) : article.data && site === article.data.site ? (
-            <a
-              href={site}
-              target="_blank"
-              rel="noreferrer"
-              className="underline"
-            >
-              {article.data.title} · Wikipedia contributors, CC BY-SA
-            </a>
-          ) : null}
-          {article.isError && !site && !ai.data && (
-            <p>No article found. Try again or use your course notes.</p>
-          )}
-          <p>
-            <strong>Practice</strong> · {item.exercise}
-          </p>
-          {item.body !== fallback &&
-            topic.chapters?.map((v, i) => <p key={i}>{v}</p>)}
-          <div className="flex flex-wrap gap-2">
-            <Pdf
-              items={[
-                {
-                  ...item,
-                  exercise: [item.exercise, ...(topic.chapters ?? [])].join(
-                    "\n",
-                  ),
-                },
-              ]}
-              name={item.title}
-              label="Topic PDF"
-            />
-            {item.doc && (
-              <a
-                className={chip}
-                href={item.doc}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Course notes PDF
-              </a>
-            )}
-          </div>
-        </article>
-      )}
     </div>
   );
 }

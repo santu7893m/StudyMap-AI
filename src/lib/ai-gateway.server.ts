@@ -63,10 +63,16 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
     model: "mistral-small-latest",
   },
   {
+    name: "nvidia",
+    envVars: ["NVIDIA_API_KEY","NVIDIA_NIM_API_KEY"],
+    baseURL: "https://integrate.api.nvidia.com/v1",
+    model: providers.nvidia.model,
+  },
+  {
     name: "cerebras",
     envVars: ["CEREBRAS_API_KEY"],
     baseURL: "https://api.cerebras.ai/v1",
-    model: "llama-3.3-70b",
+    model: providers.cerebras.model,
   },
 ];
 
@@ -108,6 +114,10 @@ function getOrderedProviders(): ProviderConfig[] {
 
 type Attempt = { provider: string; baseURL: string; model: string; apiKey: string };
 
+export function requireRoadmapKey(){
+ if(!requestKey(getRequest()))throw new Error("Connect and test your personal AI key before generating a roadmap.")
+}
+export class PersonalProviderError extends Error {}
 function personalAttempt(test=false):Attempt|null{
  const headers=getRequest().headers
  const personal=test?parsePersonal(headers.get("x-study-provider"),headers.get("x-study-key")):requestKey(getRequest())
@@ -240,11 +250,18 @@ export async function generateTextWithFallback(args: GenerateArgs): Promise<{
       console.warn(
         `[ai] ✗ ${attempt.provider} (${attempt.model}) [attempt ${i + 1}/${attempts.length}] — ${retriable ? "rotating" : "non-retriable"}`,
       );
-      errors.push(`${attempt.provider}`);
-      if (!retriable && i < attempts.length - 1) {
-        // Still try next provider even for non-retriable — user wants
-        // anything that works. Continue.
-        continue;
+      if(personalAttempt()){
+        const status=(err as {statusCode?:number})?.statusCode
+        throw new PersonalProviderError(status===429||status===402
+          ?"Your provider quota or rate limit was reached. Wait and retry or go back to change providers."
+          :status===401||status===403
+          ?"Your provider rejected the key. Go back and reconnect your AI provider."
+          :"Your AI provider could not complete the request. Retry or go back to change providers.")
+      }
+      errors.push(attempt.provider);
+      if (retriable && i < attempts.length - 1) {
+        const delay=Math.min(4000,250 * 2 ** i + Math.random() * 250)
+        await new Promise(resolve=>setTimeout(resolve,delay))
       }
       continue;
     }

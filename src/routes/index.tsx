@@ -32,7 +32,7 @@ const FAQS = [
   },
   {
     q: "How can Atlas help me?",
-    a: "Connect your AI provider to ask Atlas for explanations and quizzes. Provider limits and charges may apply. Self-checks are available without a key.",
+    a: "A personal AI key is required to generate a roadmap. Connect your provider for Atlas explanations and quizzes. Provider limits and charges may apply. Self-checks are available without a key.",
   },
 ];
 

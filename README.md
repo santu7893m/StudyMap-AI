@@ -66,7 +66,7 @@ StudyMap AI is a full-stack learning workspace for exam preparation and skill-bu
 
 | Area | Available experience |
 | --- | --- |
-| **Planning** | Exam countdowns, skill roadmaps, syllabus import, daily goals, Survival Mode, and starter plans |
+| **Planning** | Exam countdowns, skill roadmaps, syllabus import, daily goals and Survival Mode |
 | **Learning** | Markdown readings, PDF lessons, video learning, topic quizzes, explanations, and source links |
 | **Tutor** | Atlas chat with English, Hindi, Hinglish, Telugu, and Tamil support |
 | **Retention** | Weak-topic detection, spaced review, corrections, and adaptive session recommendations |
@@ -179,17 +179,19 @@ Never expose service-role keys or provider secrets through `VITE_*` variables.
 npm run dev
 ```
 
-Open the local URL printed by Vite. Starter plans and self-checks remain available when no AI provider is configured.
+Open the local URL printed by Vite. Existing plans, schedule previews and self-checks remain available without an AI key.
 
 ---
 
 ## AI configuration
 
-StudyMap AI supports both server-managed providers and a per-user browser connection.
+**New roadmaps require a verified personal AI key.** Open a skill or exam form, choose **Connect AI**, select a provider and use **Test and connect**. Saved connections are restored for the same account and browser. Search keys are optional.
+
+Generation stops if the provider fails or returns an unusable plan. The learner can retry or return to the form to change providers. The app does not substitute a generic schedule. Run `node tests/mandatory-key.mjs` to test all three roadmap modes.
 
 ### Server provider fallback
 
-The AI gateway can rotate through multiple API keys and providers. It automatically falls through on authentication, quota, rate-limit, and transient server failures.
+Other AI features can use server-managed providers when a personal connection is absent. Server keys cannot satisfy the personal key requirement for roadmap generation.
 
 | Provider | Environment variable | Default model |
 | --- | --- | --- |
@@ -198,7 +200,8 @@ The AI gateway can rotate through multiple API keys and providers. It automatica
 | Groq | `GROQ_API_KEY` | `llama-3.3-70b-versatile` |
 | OpenRouter | `OPENROUTER_API_KEY` | `meta-llama/llama-3.3-70b-instruct:free` |
 | Mistral | `MISTRAL_API_KEY` | `mistral-small-latest` |
-| Cerebras | `CEREBRAS_API_KEY` | `llama-3.3-70b` |
+| Cerebras | `CEREBRAS_API_KEY` | `gpt-oss-120b` |
+| NVIDIA | `NVIDIA_API_KEY` | `meta/llama-3.3-70b-instruct` |
 
 Any provider key environment variable may contain multiple comma-separated keys, for example:
 
@@ -208,7 +211,7 @@ GEMINI_API_KEY=key-one,key-two,key-three
 
 ### Personal browser connection
 
-From the app, users can connect Groq, Google Gemini, OpenRouter, or Mistral. Keys are account-scoped and stored through the server-side credential vault; provider quota and charges remain controlled by the provider.
+Users can connect NVIDIA, Cerebras, Groq, Google Gemini, OpenRouter or Mistral. The server encrypts each personal key for its account and provider. The browser stores the encrypted token when the learner chooses to remember it. Provider quotas and charges may apply.
 
 ---
 

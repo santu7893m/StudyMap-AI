@@ -1,6 +1,7 @@
 import {ResourceSetup} from "@/components/app/Sources"
-import {ApiKey} from "@/components/app/ApiKey"
-import {aiHeaders} from "@/lib/personal-ai"
+import {useSyncExternalStore} from "react"
+import {ApiKey,RoadmapConnection} from "@/components/app/ApiKey"
+import {aiHeaders,subscribe,currentProvider} from "@/lib/personal-ai"
 import {refreshAfterRoadmapChange} from "@/lib/study-queries";
 import {readDraft, clearDraft} from "@/lib/plan-draft";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
@@ -86,7 +87,8 @@ function SkillForm() {
   const qc=useQueryClient()
 const attempt=useRef("")
 const lock=useRef(false)
-const submitPlan=(retry=false)=>{if(lock.current)return;lock.current=true;if(!retry||!attempt.current)attempt.current=crypto.randomUUID();mut.mutate()}
+const provider=useSyncExternalStore(subscribe,currentProvider,()=>undefined)
+const submitPlan=(retry=false)=>{if(lock.current)return;if(!currentProvider()){setGenError(null);return;}lock.current=true;if(!retry||!attempt.current)attempt.current=crypto.randomUUID();mut.mutate()}
 const runSave = useServerFn(saveRoadmapStaged);
   const [genProgress, setGenProgress] = useState<number | undefined>(undefined);
   const [genError, setGenError] = useState<string | null>(null);
@@ -140,6 +142,8 @@ const runSave = useServerFn(saveRoadmapStaged);
   const [hours, setHours] = useState(2);
   const [weeks, setWeeks] = useState(8);
   const [style, setStyle] = useState<LearningStyle>("Mixed");
+  const [preferredLanguage, setPreferredLanguage] = useState("English");
+  const [resourceLanguage, setResourceLanguage] = useState("English");
 
   useEffect(()=>{
 const draft=readDraft()
@@ -179,20 +183,23 @@ const [advancedOpen, setAdvancedOpen] = useState(false);
   }, [goal, style, targetProject, focusAreas, constraints]);
 
   const mut = useMutation({
+    retry:false,
     mutationFn: async () => {
       setGenError(null);
       snapTo(GEN_STAGES.start);
       creepTo(GEN_SOFT_CEILINGS.ai);
 
       // Stage 1: AI generation — snap to real ceiling when it resolves.
-      const aiResult = (await runAI({headers:aiHeaders(),
-        data: { mode: "skill", skill, level, goal: enrichedGoal, hoursPerDay: hours, weeks },
-      })) as { plan: Record<string, unknown>; title: string; courseContext: string; mode: string };
+      const aiResult = await runAI({headers:aiHeaders(),
+        data: { mode: "skill", skill, level, goal: enrichedGoal, hoursPerDay: hours, weeks, preferredLanguage:preferredLanguage.trim()||"English", resourceLanguage:resourceLanguage.trim()||"English", syllabus: focusAreas || undefined, specialRequirements: constraints || undefined },
+      })
+      if("failure" in aiResult)throw new Error(aiResult.failure)
+      if(!aiResult.plan||aiResult.plan.generation==="rules")throw new Error("No AI roadmap was returned. Go back and check your connection.")
       snapTo(GEN_STAGES.aiDone);
       creepTo(GEN_SOFT_CEILINGS.resources);
 
       // Stage 2: Resource pre-fetch.
-      const resourceResult = aiResult.plan.generation === "rules" ? aiResult : (await runResources({
+      const resourceResult = (await runResources({
         data: {
           plan: aiResult.plan as Record<string, unknown>,
           courseContext: aiResult.courseContext,
@@ -204,7 +211,7 @@ const [advancedOpen, setAdvancedOpen] = useState(false);
       creepTo(GEN_SOFT_CEILINGS.save);
 
       // Stage 3: Save to DB.
-      const saveResult = await runSave({
+      const saveResult = await runSave({headers:aiHeaders(),
         data: {requestId:attempt.current,
           plan: resourceResult.plan as Record<string, unknown>,
           title: resourceResult.title,
@@ -216,6 +223,10 @@ const [advancedOpen, setAdvancedOpen] = useState(false);
             goal: enrichedGoal,
             hoursPerDay: hours,
             weeks,
+            preferredLanguage:preferredLanguage.trim()||"English",
+            resourceLanguage:resourceLanguage.trim()||"English",
+            syllabus: focusAreas || undefined,
+            specialRequirements: constraints || undefined,
           } as Record<string, unknown>,
         },
       });
@@ -237,7 +248,7 @@ if(result.examWarning)window.alert("Your roadmap was saved, but the exam could n
 await navigate({to:"/roadmap/$id",params:{id}})
     },
     onError: (e) => {lock.current=false;
-      console.error("[skill] generateRoadmap failed:", e);
+
       stopCreep();
       setGenProgress(undefined);
       setGenError(e instanceof Error ? e.message : "Failed to generate roadmap. Please try again.");
@@ -551,6 +562,14 @@ await navigate({to:"/roadmap/$id",params:{id}})
                   className="overflow-hidden"
                 >
                   <div className="space-y-5 border-t border-white/5 px-6 py-5">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field label="Explanation language" hint="Preferred language for AI lessons and study documents">
+                        <Input value={preferredLanguage} onChange={(e)=>setPreferredLanguage(e.target.value)} className={inputCls} maxLength={80}/>
+                      </Field>
+                      <Field label="Resource language" hint="Preferred language for videos and articles">
+                        <Input value={resourceLanguage} onChange={(e)=>setResourceLanguage(e.target.value)} className={inputCls} maxLength={80}/>
+                      </Field>
+                    </div>
                     <Field
                       label="Syllabus or priority topics"
                       hint="e.g. React Hooks, API integration, deployment"
@@ -594,12 +613,12 @@ await navigate({to:"/roadmap/$id",params:{id}})
             </AnimatePresence>
           </div>
 
-          <p className="mt-6 text-sm text-slate-300">Without AI, starter plans use your topics or look up the subject on Wikipedia. Topic names are used to find readings.</p>
+          <RoadmapConnection/>
           <ResourceSetup/><div className="sticky bottom-4 z-10 mt-8">
             <div className="rounded-2xl border border-white/10 bg-[#0B0D17]/80 p-3 backdrop-blur-xl shadow-[0_20px_60px_-15px_rgba(0,0,0,0.6)]">
               <Button
                 onClick={() => submitPlan()}
-                disabled={!skill || !goal || mut.isPending}
+                disabled={!provider || !skill || !goal || mut.isPending}
                 className="group relative h-14 w-full overflow-hidden rounded-xl bg-gradient-to-r from-purple-500 via-blue-500 to-teal-400 text-base font-semibold text-white shadow-[0_0_40px_-10px_rgba(168,85,247,0.8)] transition hover:shadow-[0_0_60px_-10px_rgba(45,212,191,0.9)]"
               >
                 <span className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/20 to-transparent transition group-hover:translate-x-full" />

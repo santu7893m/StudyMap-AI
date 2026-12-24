@@ -1,6 +1,7 @@
 import {ResourceSetup} from "@/components/app/Sources"
-import {ApiKey} from "@/components/app/ApiKey"
-import {aiHeaders} from "@/lib/personal-ai"
+import {useSyncExternalStore} from "react"
+import {ApiKey,RoadmapConnection} from "@/components/app/ApiKey"
+import {aiHeaders,subscribe,currentProvider} from "@/lib/personal-ai"
 import {timeSplit} from "@/lib/month-two";
 import {examDay} from "@/lib/study-audit";
 import {refreshAfterRoadmapChange} from "@/lib/study-queries";
@@ -89,7 +90,8 @@ function ExamForm() {
   const qc=useQueryClient()
 const attempt=useRef("")
 const lock=useRef(false)
-const submitPlan=(retry=false)=>{if(lock.current)return;lock.current=true;if(!retry||!attempt.current)attempt.current=crypto.randomUUID();mut.mutate()}
+const provider=useSyncExternalStore(subscribe,currentProvider,()=>undefined)
+const submitPlan=(retry=false)=>{if(lock.current)return;if(!currentProvider()){setGenError(null);return;}lock.current=true;if(!retry||!attempt.current)attempt.current=crypto.randomUUID();mut.mutate()}
 const runSave = useServerFn(saveRoadmapStaged);
   const [genProgress, setGenProgress] = useState<number | undefined>(undefined);
   const [genError, setGenError] = useState<string | null>(null);
@@ -145,6 +147,8 @@ const runSave = useServerFn(saveRoadmapStaged);
   const [days, setDays] = useState(14);const [trackExam,setTrackExam]=useState(false);const examDate=examDay(Number.isFinite(days)?days:1)
   const [hours, setHours] = useState(3);
   const [style, setStyle] = useState<LearningStyle>("Mixed");
+  const [preferredLanguage, setPreferredLanguage] = useState("English");
+  const [resourceLanguage, setResourceLanguage] = useState("English");
 
   // Level + weak areas
   const [level, setLevel] = useState<(typeof LEVEL_OPTIONS)[number]>("Intermediate");
@@ -204,6 +208,7 @@ const [advancedOpen, setAdvancedOpen] = useState(false);
           : "🌱 Plenty of runway — strong foundation + mastery";
 
   const mut = useMutation({
+    retry:false,
     mutationFn: async () => {
       setGenError(null);
       snapTo(GEN_STAGES.start);
@@ -216,6 +221,8 @@ const [advancedOpen, setAdvancedOpen] = useState(false);
         daysLeft: days,
         hoursPerDay: hours,
         learningStyle: STYLE_TO_BACKEND[style],
+        preferredLanguage:preferredLanguage.trim()||"English",
+        resourceLanguage:resourceLanguage.trim()||"English",
         ...(isSurvival && {
           examType,
           marksDistribution: marksDistribution || undefined,
@@ -224,17 +231,14 @@ const [advancedOpen, setAdvancedOpen] = useState(false);
       };
 
       // Stage 1: AI generation — snap to real ceiling when it resolves.
-      const aiResult = (await runAI({headers:aiHeaders(), data: examInput })) as {
-        plan: Record<string, unknown>;
-        title: string;
-        courseContext: string;
-        mode: string;
-      };
+      const aiResult = await runAI({headers:aiHeaders(), data: examInput })
+      if("failure" in aiResult)throw new Error(aiResult.failure)
+      if(!aiResult.plan||aiResult.plan.generation==="rules")throw new Error("No AI roadmap was returned. Go back and check your connection.")
       snapTo(GEN_STAGES.aiDone);
       creepTo(GEN_SOFT_CEILINGS.resources);
 
       // Stage 2: Resource pre-fetch.
-      const resourceResult = aiResult.plan.generation === "rules" ? aiResult : (await runResources({
+      const resourceResult = (await runResources({
         data: {
           plan: aiResult.plan,
           courseContext: aiResult.courseContext,
@@ -246,7 +250,7 @@ const [advancedOpen, setAdvancedOpen] = useState(false);
       creepTo(GEN_SOFT_CEILINGS.save);
 
       // Stage 3: Save to DB.
-      const saveResult = await runSave({
+      const saveResult = await runSave({headers:aiHeaders(),
         data: {requestId:attempt.current,trackDate:trackExam?examDate:undefined,
           plan: resourceResult.plan as Record<string, unknown>,
           title: resourceResult.title,
@@ -271,7 +275,7 @@ if(result.examWarning)window.alert("Your roadmap was saved, but the exam could n
 await navigate({to:"/roadmap/$id",params:{id}})
     },
     onError: (e) => {lock.current=false;
-      console.error("[exam] generateRoadmap failed:", e);
+
       stopCreep();
       setGenProgress(undefined);
       setGenError(e instanceof Error ? e.message : "Failed to generate roadmap. Please try again.");
@@ -740,6 +744,14 @@ await navigate({to:"/roadmap/$id",params:{id}})
                   className="overflow-hidden"
                 >
                   <div className="space-y-5 border-t border-white/5 px-6 py-5">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field label="Explanation language" hint="Preferred language for AI lessons and study documents">
+                        <Input value={preferredLanguage} onChange={(e)=>setPreferredLanguage(e.target.value)} className={inputCls} maxLength={80}/>
+                      </Field>
+                      <Field label="Resource language" hint="Preferred language for videos and articles">
+                        <Input value={resourceLanguage} onChange={(e)=>setResourceLanguage(e.target.value)} className={inputCls} maxLength={80}/>
+                      </Field>
+                    </div>
                     <Field
                       label="Important topics / chapters to focus"
                       hint="Anything you absolutely want covered well"
@@ -765,12 +777,12 @@ await navigate({to:"/roadmap/$id",params:{id}})
             </AnimatePresence>
           </div>
 
-          <p className="mt-6 text-sm text-slate-300">If AI is unavailable, you’ll get a starter plan with daily tasks, reading guides and textbook PDFs where available.</p><label className="mt-4 flex items-center gap-3 text-sm"><input type="checkbox" checked={trackExam} onChange={e=>setTrackExam(e.target.checked)}/>Also track this exam under Upcoming exams</label><label className="flex flex-wrap items-center gap-2 text-sm mt-3">Exam date<input className="rounded border bg-background p-2" type="date" min={examDay(1)} max={examDay(365)} value={examDate} onChange={e=>{const n=daysUntil(e.target.value);if(n>=1&&n<=365)setDays(n)}}/></label>
+          <RoadmapConnection/><label className="mt-4 flex items-center gap-3 text-sm"><input type="checkbox" checked={trackExam} onChange={e=>setTrackExam(e.target.checked)}/>Also track this exam under Upcoming exams</label><label className="flex flex-wrap items-center gap-2 text-sm mt-3">Exam date<input className="rounded border bg-background p-2" type="date" min={examDay(1)} max={examDay(365)} value={examDate} onChange={e=>{const n=daysUntil(e.target.value);if(n>=1&&n<=365)setDays(n)}}/></label>
           <ResourceSetup/><div className="sticky bottom-4 z-10 mt-8">
             <div className="rounded-2xl border border-white/10 bg-[#0B0D17]/80 p-3 backdrop-blur-xl shadow-[0_20px_60px_-15px_rgba(0,0,0,0.6)]">
               <Button
                 onClick={() => submitPlan()}
-                disabled={!subject || !rawSyllabus || mut.isPending}
+                disabled={!provider || !subject || !rawSyllabus || mut.isPending}
                 className="group relative h-14 w-full overflow-hidden rounded-xl bg-gradient-to-r from-blue-500 via-purple-500 to-teal-400 text-base font-semibold text-white shadow-[0_0_40px_-10px_rgba(99,102,241,0.8)] transition hover:shadow-[0_0_60px_-10px_rgba(45,212,191,0.9)]"
               >
                 <span className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/20 to-transparent transition group-hover:translate-x-full" />

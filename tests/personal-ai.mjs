@@ -18,7 +18,10 @@ const source=fs.readFileSync("src/lib/ai-gateway.server.ts","utf8")
 const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
 const gateway={}
 let status=200,host,model
-const imports={"./key-vault.server":vault,"./personal-ai":personal,"@tanstack/react-start/server":{getRequest:()=>req},"@ai-sdk/openai-compatible":{createOpenAICompatible:opts=>name=>({name,opts})},ai:{generateText:async({model})=>({text:model.name})}}
+const imports={"./key-vault.server":vault,"./personal-ai":personal,"@tanstack/react-start/server":{getRequest:()=>req},"@ai-sdk/openai-compatible":{createOpenAICompatible:opts=>name=>({name,opts})},ai:{generateText:async({model})=>{
+ if(status!==200)throw Object.assign(new Error(sample),{statusCode:status})
+ return {text:model.name}
+}}}
 new Function("exports","require","fetch","process",compiled)(gateway,id=>imports[id],async(url,opts)=>{
  assert.equal(opts.redirect,"manual")
  assert.equal(opts.headers.Authorization,"Bearer "+sample)
@@ -27,6 +30,7 @@ new Function("exports","require","fetch","process",compiled)(gateway,id=>imports
  return Response.json(status===200?{data:[{id:model}],choices:[{message:{content:"OK"}}]}:{error:sample},{status})
 },{env:{}})
 assert.equal(gateway.atlasConfigured(),false)
+assert.throws(()=>gateway.requireRoadmapKey(),/personal AI key/)
 for(const provider of Object.keys(providers)){
  personal.setOwner("alice")
  const probe=new Request("https://example.org",{headers:personal.connectionHeaders(provider,sample)})
@@ -46,9 +50,15 @@ for(const provider of Object.keys(providers)){
  await assert.rejects(vault.restore(req,"bob"))
  await assert.rejects(vault.restore(new Request("https://example.org",{headers:{...aiHeaders(),"x-study-provider":provider==="groq"?"gemini":"groq"}}),"alice"))
  await vault.restore(req,"alice")
+ gateway.requireRoadmapKey()
+ for(const code of [401,403,429,500]){
+   status=code
+   await assert.rejects(gateway.generateTextWithFallback({prompt:"plan"}),e=>e instanceof gateway.PersonalProviderError&&!e.message.includes(sample)&&e.message.includes(code===429?"quota":code===500?"complete":"rejected"))
+ }
+ status=200
  assert.equal(gateway.atlasConfigured(),true)
  assert.equal(model,providers[provider].model)
- assert.equal(host,({gemini:"generativelanguage.googleapis.com",groq:"api.groq.com",mistral:"api.mistral.ai",openrouter:"openrouter.ai"})[provider])
+ assert.equal(host,({cerebras:"api.cerebras.ai",nvidia:'integrate.api.nvidia.com',gemini:"generativelanguage.googleapis.com",groq:"api.groq.com",mistral:"api.mistral.ai",openrouter:"openrouter.ai"})[provider])
  assert.equal((await gateway.generateAtlasReply({prompt:"hello"})).text,model)
  req=probe
  for(status of [302,401,429,500]){

@@ -21,6 +21,9 @@ for(const [skill,concepts] of [["Accounting",["Debits","Credits","Balance sheet"
  }
 }
 assert.ok(matchesTopic("Balance sheet","Understanding balance sheets"))
+const custom={skill:"Film editing",level:"beginner",weeks:1,hoursPerDay:1,goal:"Edit a short film",preferredLanguage:"Telugu",resourceLanguage:"Hindi",syllabus:"Continuity",specialRequirements:"Phone only"}
+for(const field of ["Telugu","Hindi","Continuity","Phone only"])assert.ok(outlinePrompt(custom).includes(field))
+assert.throws(()=>expandOutline(custom,{modules:[{name:"Editing",concepts:["Learn the basics","Match cuts","Continuity"],exercise:"Edit a scene"}]}),/Generic outline topic/)
 assert.ok(!matchesTopic("Balance sheet","Introduction to accounting"))
 process.env.STUDY_CREDENTIAL_SECRET=randomBytes(32).toString("hex")
 const token=await sealSource("learner","youtube","synthetic-only")

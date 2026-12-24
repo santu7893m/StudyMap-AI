@@ -106,6 +106,32 @@ const lessons: [RegExp, string, string, string][] = [
   ],
 ];
 export function filmLesson(course: string, topic: string) {
+  if (
+    (film.test(course) ||
+      /storytelling|writing|fiction|screenplay|character development|animation/i.test(
+        course + " " + topic,
+      )) &&
+    !/personality|personal growth|ethics|moral development|leadership/i.test(
+      course + " " + topic,
+    )
+  ) {
+    if (/character arcs?|character development exercises/i.test(topic))
+      return {
+        title: "7 Character Development Exercises",
+        url: "https://www.youtube.com/watch?v=WvK1ed0dhj8",
+        article: "https://www.studiobinder.com/blog/character-arc/",
+      };
+    if (
+      /character (development|design|creation)|(?:building|creating|writing|developing) (?:\w+ ){0,2}characters?|characterization/i.test(
+        topic,
+      )
+    )
+      return {
+        title: "Character Development · How to Create Great Characters",
+        url: "https://www.youtube.com/watch?v=YLGDbLBMxlU",
+        article: "https://www.studiobinder.com/blog/character-development/",
+      };
+  }
   if (!film.test(course)) return;
   const hit = lessons.find(([pattern]) => pattern.test(topic));
   if (!hit) return;

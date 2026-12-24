@@ -1,5 +1,6 @@
 export type Lesson = {
   title: string;
+  lookup?:string;
   chapters?: string[];
   cachedResources?: {
     docs?: { url?: string } | null;
