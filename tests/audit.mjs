@@ -35,7 +35,7 @@ const code=src.slice(src.indexOf(start),src.indexOf(end,src.indexOf(start))).rep
 const js=ts.transpileModule(code,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText
 return new Function("z","createServerFn","requireSupabaseAuth",...Object.keys(params),js+"\nreturn "+name)(z,builder,{},...Object.values(params))
 }
-const save=handler("const SaveRoadmapInput","export const listRoadmaps","saveRoadmapStaged",{requireRoadmapKey:()=>{}})
+const save=handler("const SaveRoadmapInput","export const listRoadmaps","saveRoadmapStaged",{requireRoadmapKey:()=>{},persistPlanResources:async()=>{}})
 const db={roadmaps:[],exam_targets:[]}
 const ctx={userId:"owner",supabase:{from(name){
 const table=db[name],filters={}

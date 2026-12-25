@@ -1,16 +1,22 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import type { Database } from "@/integrations/supabase/types";
 import { searchTopicResources, searchTextbookDocs, buildFallbackLinks } from "./resources.server";
 import type { DocsResource, YoutubeResource } from "./url-validation";
 
 const TopicInput = z.object({
   topic: z.string().min(1).max(300),
   courseContext: z.string().min(1).max(300),
-});
+  force: z.boolean().optional().default(false),
+  roadmapId: z.string().uuid().optional(),
+  topicId: z.string().min(1).max(120).regex(/^[a-zA-Z0-9._-]+$/).optional(),
+}).refine((value) => Boolean(value.roadmapId) === Boolean(value.topicId));
 
 const TextbookInput = z.object({
   courseName: z.string().min(1).max(300),
+  force: z.boolean().optional().default(false),
 });
 
 const CACHE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
@@ -37,10 +43,56 @@ function isFresh(fetchedAt: string | null | undefined): boolean {
   return Date.now() - new Date(fetchedAt).getTime() < CACHE_MAX_AGE_MS;
 }
 
+async function saveRoadmapResources(
+  supabase: SupabaseClient<Database>,
+  userId: string,
+  roadmapId: string | undefined,
+  topicId: string | undefined,
+  result: TopicResourcesResult,
+): Promise<void> {
+  if (!roadmapId || !topicId) return;
+  const rows = [
+    result.youtube && {
+      user_id: userId,
+      roadmap_id: roadmapId,
+      topic_id: topicId,
+      resource_type: "video" as const,
+      title: result.youtube.title,
+      url: result.youtube.url,
+      source: "YouTube",
+      description: null,
+      duration: result.youtube.duration ?? null,
+      language: null,
+      verification_status: "unverified" as const,
+    },
+    result.docs && {
+      user_id: userId,
+      roadmap_id: roadmapId,
+      topic_id: topicId,
+      resource_type: "reading" as const,
+      title: result.docs.title,
+      url: result.docs.url,
+      source: result.docs.source,
+      description: null,
+      duration: null,
+      language: null,
+      verification_status: "unverified" as const,
+    },
+  ].filter((row): row is NonNullable<typeof row> => !!row);
+  if (!rows.length) return;
+  const { error } = await supabase
+    .from("roadmap_resources")
+    .upsert(rows, {
+      onConflict: "roadmap_id,topic_id,resource_type,url",
+      ignoreDuplicates: true,
+    });
+  if (error) throw new Error("Discovered resources could not be saved to this roadmap.");
+}
+
 export const fetchTopicResources = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => TopicInput.parse(d))
-  .handler(async ({ data }): Promise<TopicResourcesResult> => {
+  .handler(async ({ data, context }): Promise<TopicResourcesResult> => {
     const topic = data.topic.trim();
     const courseContext = data.courseContext.trim();
     const cacheKey = `${CACHE_VERSION}::${topic.toLowerCase()}::${courseContext.toLowerCase()}`;
@@ -48,51 +100,49 @@ export const fetchTopicResources = createServerFn({ method: "POST" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
     // Step 1 — cache lookup
-    const { data: existing } = await supabaseAdmin
+    const { data: existing, error: cacheReadError } = await supabaseAdmin
       .from("topic_resource_cache")
       .select("youtube,docs,fetched_at")
       .eq("cache_key", cacheKey)
       .maybeSingle();
+    if (cacheReadError) throw new Error("Saved resource metadata could not be loaded.");
 
-    if (existing && isFresh(existing.fetched_at)) {
-      return {
+    if (!data.force && existing && isFresh(existing.fetched_at)) {
+      const result: TopicResourcesResult = {
         youtube: (existing.youtube as YoutubeResource | null) ?? null,
         docs: (existing.docs as DocsResource | null) ?? null,
         source: "cache",
       };
+      await saveRoadmapResources(
+        context.supabase,
+        context.userId,
+        data.roadmapId,
+        data.topicId,
+        result,
+      );
+      return result;
     }
 
-    // Step 2 — live fetch (Firecrawl). On any failure, gracefully fall back.
+    // Step 2 — live fetch. Provider outages can use stale verified metadata.
+    let res: Awaited<ReturnType<typeof searchTopicResources>>;
     try {
-      const res = await searchTopicResources(topic, courseContext);
-      // Persist even when both are null so we don't hammer Firecrawl for
-      // a genuinely-empty query, but keep TTL short-ish via fetched_at.
-      await supabaseAdmin.from("topic_resource_cache").upsert(
-        {
-          cache_key: cacheKey,
-          youtube: res.youtube ?? null,
-          docs: res.docs ?? null,
-          fetched_at: new Date().toISOString(),
-        },
-        { onConflict: "cache_key" },
-      );
-      if (!res.youtube && !res.docs) {
-        return {
-          youtube: null,
-          docs: null,
-          source: "fallback",
-          fallbackLinks: buildFallbackLinks(topic, courseContext),
-        };
-      }
-      return { youtube: res.youtube, docs: res.docs, source: "live" };
+      res = await searchTopicResources(topic, courseContext);
     } catch (err) {
       console.warn("[fetchTopicResources] live fetch failed:", err);
       if (existing) {
-        return {
+        const result: TopicResourcesResult = {
           youtube: (existing.youtube as YoutubeResource | null) ?? null,
           docs: (existing.docs as DocsResource | null) ?? null,
           source: "stale",
         };
+        await saveRoadmapResources(
+          context.supabase,
+          context.userId,
+          data.roadmapId,
+          data.topicId,
+          result,
+        );
+        return result;
       }
       return {
         youtube: null,
@@ -101,6 +151,38 @@ export const fetchTopicResources = createServerFn({ method: "POST" })
         fallbackLinks: buildFallbackLinks(topic, courseContext),
       };
     }
+
+    const { error: cacheWriteError } = await supabaseAdmin.from("topic_resource_cache").upsert(
+      {
+        cache_key: cacheKey,
+        youtube: res.youtube ?? null,
+        docs: res.docs ?? null,
+        fetched_at: new Date().toISOString(),
+      },
+      { onConflict: "cache_key" },
+    );
+    if (cacheWriteError) throw new Error("Discovered resources could not be saved to the shared cache.");
+    const result: TopicResourcesResult = {
+      youtube: res.youtube,
+      docs: res.docs,
+      source: "live",
+    };
+    await saveRoadmapResources(
+      context.supabase,
+      context.userId,
+      data.roadmapId,
+      data.topicId,
+      result,
+    );
+    if (!res.youtube && !res.docs) {
+      return {
+        youtube: null,
+        docs: null,
+        source: "fallback",
+        fallbackLinks: buildFallbackLinks(topic, courseContext),
+      };
+    }
+    return result;
   });
 
 export const fetchTextbookResource = createServerFn({ method: "POST" })
@@ -118,7 +200,7 @@ export const fetchTextbookResource = createServerFn({ method: "POST" })
       .eq("cache_key", cacheKey)
       .maybeSingle();
 
-    if (existing && isFresh(existing.fetched_at)) {
+    if (!data.force && existing && isFresh(existing.fetched_at)) {
       return {
         docs: (existing.docs as DocsResource | null) ?? null,
         source: "cache",

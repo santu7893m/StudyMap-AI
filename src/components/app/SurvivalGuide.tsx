@@ -313,8 +313,23 @@ function PriorityResources({
   roadmapId?: string | null;
   topicId?: string | null;
 }) {
-  const { state, retry } = useTopicResources(topic, courseContext, cached);
-  return <ResourceBlock state={state} retry={retry} roadmapId={roadmapId} topicId={topicId} />;
+  const { state, retry } = useTopicResources(
+    topic,
+    courseContext,
+    cached,
+    !!roadmapId,
+    roadmapId,
+    topicId,
+  );
+  const requestResources = () => {
+    if (
+      roadmapId &&
+      !window.confirm("Searching may use your connected search-provider quota. Continue?")
+    )
+      return;
+    retry();
+  };
+  return <ResourceBlock state={state} retry={requestResources} roadmapId={roadmapId} topicId={topicId} />;
 }
 
 function ResourceBlock({

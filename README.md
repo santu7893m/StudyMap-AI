@@ -233,6 +233,25 @@ Missing matches and provider outages fall back to the built-in study material fl
 
 ---
 
+## Permanent roadmap content
+
+Roadmap plans and progress continue to use the existing owner-scoped `roadmaps` table. The additive migration `20261225050000_permanent_roadmap_content.sql` adds owner-scoped document, resource, and generation-job tables, plus a private `roadmap-pdfs` Storage bucket. It does not remove or rewrite existing roadmap rows.
+
+For a saved roadmap, opening a topic document first checks the database. Completed text is reused without an AI request, and an existing PDF is opened through a short-lived signed URL. If the PDF is absent, the saved text is rendered locally and uploaded; an AI request is only made when no saved document exists or the learner explicitly chooses **Regenerate document**. Generation jobs use a partial unique index and an ownership-checked database claim function to prevent simultaneous requests for the same topic. Failed PDF rendering does not discard the saved text.
+
+Saved-roadmap resource searches are not started automatically when the topic view opens. Learners can explicitly choose **Find or refresh resources**; the UI warns that this may use a connected provider quota. Existing resource metadata embedded in roadmap plans remains intact, and new roadmap resource records are copied into `roadmap_resources`.
+
+### Deploying the storage migration
+
+1. Back up the Supabase project and apply `supabase/migrations/20261225050000_permanent_roadmap_content.sql` in the Supabase SQL Editor (or your normal migration pipeline). Apply it after the existing migrations.
+2. Confirm that the `roadmap-pdfs` bucket is private and permits `application/pdf` files up to 20 MiB. The migration creates the bucket and owner-scoped Storage policies.
+3. Keep the existing Supabase URL and publishable-key configuration. The authenticated client performs document and Storage operations under the signed-in user's JWT; the new flows do not require a service-role key in the browser.
+4. Deploy the application. No data backfill or roadmap recreation is required; existing plans and progress remain in `roadmaps`. Older plans keep their embedded cached links, while newly opened topics can save documents when requested.
+
+The migration adds durable topic documents and metadata, not a bulk generation queue or a completed-resource dashboard. Existing documents are lazy-generated on a learner's first explicit read request; applying the migration or opening an old roadmap does not start generation. Database-backed integration tests require a Supabase project and are not run by the local source tests.
+
+---
+
 ## Scripts and validation
 
 ```bash
@@ -253,6 +272,7 @@ node tests/courses.mjs
 node tests/review.mjs
 node tests/readings.mjs
 node tests/adaptive.mjs
+node tests/permanent-roadmap-storage.mjs
 ```
 
 Some resource tests use mock responses and do not require real provider credentials.

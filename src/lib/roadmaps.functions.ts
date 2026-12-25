@@ -18,7 +18,7 @@ import { generatePlanJson } from "./plan-json.server";
 import { searchTopicResources, searchTextbookDocs, buildFallbackLinks } from "./resources.server";
 import { RESOURCE_CURATION_DIRECTIVE } from "./resource-curation-prompt";
 import { dbError } from "@/lib/db-errors";
-import type { Database, Tables, Json } from "@/integrations/supabase/types";
+import type { Database, Tables, TablesInsert, Json } from "@/integrations/supabase/types";
 
 export const testConnection=createServerFn({method:"POST"}).middleware([requireSupabaseAuth]).handler(({context})=>probePersonal(context.userId))
 export const getAtlasStatus=createServerFn({method:"POST"}).middleware([requireSupabaseAuth]).handler(async()=>({configured:atlasConfigured()}))
@@ -433,7 +433,7 @@ async function prefetchPlanResources(
   courseContext: string,
   preferredHosts?: Set<string>,
 ): Promise<void> {
-  if(plan.generation==="rules"||plan.generation==="ai")return;
+  if(plan.generation==="rules")return;
   type TopicRef = { topic: Record<string, unknown>; title: string };
   const refs: TopicRef[] = [];
 
@@ -514,6 +514,80 @@ async function prefetchPlanResources(
       prefetched: true,
     };
   }
+}
+
+async function persistPlanResources(
+  supabase: SupabaseClient<Database>,
+  userId: string,
+  roadmapId: string,
+  plan: Record<string, unknown>,
+): Promise<void> {
+  const rows: TablesInsert<"roadmap_resources">[] = [];
+  const appendTopic = (topic: Record<string, unknown>, topicId: string) => {
+    const cached = topic.cachedResources as Record<string, unknown> | undefined;
+    if (!cached) return;
+    for (const [resourceType, value] of [
+      ["video", cached.youtube],
+      ["reading", cached.docs],
+    ] as const) {
+      if (!value || typeof value !== "object") continue;
+      const resource = value as Record<string, unknown>;
+      if (typeof resource.url !== "string" || !resource.url.startsWith("https://")) continue;
+      rows.push({
+        user_id: userId,
+        roadmap_id: roadmapId,
+        topic_id: topicId,
+        resource_type: resourceType,
+        title: typeof resource.title === "string" ? resource.title : String(topic.title ?? "Study resource"),
+        url: resource.url,
+        source: typeof resource.source === "string" ? resource.source : null,
+        description: typeof resource.description === "string" ? resource.description : null,
+        duration: typeof resource.duration === "string" ? resource.duration : null,
+        language: typeof resource.language === "string" ? resource.language : null,
+        verification_status: "unverified",
+      });
+    }
+  };
+  const phases = Array.isArray(plan.phases) ? (plan.phases as Record<string, unknown>[]) : [];
+  for (const [phaseIndex, phase] of phases.entries()) {
+    const days = Array.isArray(phase.days) ? (phase.days as Record<string, unknown>[]) : [];
+    for (const [dayIndex, day] of days.entries()) {
+      const topics = Array.isArray(day.topics) ? (day.topics as Record<string, unknown>[]) : [];
+      for (const [topicIndex, topic] of topics.entries()) {
+        appendTopic(topic, `${phaseIndex}-${dayIndex}-${topicIndex}`);
+      }
+    }
+  }
+  const priorityTopics = Array.isArray(plan.highPriorityTopics)
+    ? (plan.highPriorityTopics as Record<string, unknown>[])
+    : [];
+  priorityTopics.forEach((topic, index) => appendTopic(topic, `p-${index}`));
+  const textbook = plan.primaryTextbook as Record<string, unknown> | undefined;
+  const cachedTextbook = textbook?.cachedDocs as Record<string, unknown> | undefined;
+  const textbookDoc = cachedTextbook?.docs as Record<string, unknown> | undefined;
+  if (textbookDoc && typeof textbookDoc.url === "string" && textbookDoc.url.startsWith("https://")) {
+    rows.push({
+      user_id: userId,
+      roadmap_id: roadmapId,
+      topic_id: "__textbook__",
+      resource_type: "textbook",
+      title: typeof textbookDoc.title === "string" ? textbookDoc.title : "Open textbook",
+      url: textbookDoc.url,
+      source: typeof textbookDoc.source === "string" ? textbookDoc.source : null,
+      description: typeof textbookDoc.description === "string" ? textbookDoc.description : null,
+      duration: null,
+      language: null,
+      verification_status: "unverified",
+    });
+  }
+  if (!rows.length) return;
+  const { error } = await supabase
+    .from("roadmap_resources")
+    .upsert(rows, {
+      onConflict: "roadmap_id,topic_id,resource_type,url",
+      ignoreDuplicates: true,
+    });
+  if (error) throw dbError(error, "persistPlanResources");
 }
 
 async function buildStudyPlan(data:z.infer<typeof GenerateInput>):Promise<{plan:Record<string,unknown>;title:string}>{
@@ -608,6 +682,9 @@ export const generateRoadmap = createServerFn({ method: "POST" })
     if (!row?.id) {
       throw new Error("Failed to save roadmap: no ID returned from database.");
     }
+    await persistPlanResources(context.supabase, context.userId, row.id, plan).catch((error) => {
+      console.error("[generateRoadmap] resource metadata save failed:", error);
+    });
     return { id: row.id as string };
   });
 
@@ -704,6 +781,9 @@ savedId=existing.data?.id
       throw new Error("Failed to save roadmap. Please try again.");
     }
     if(!savedId)throw new Error("Could not confirm the save. Retry this request.")
+await persistPlanResources(context.supabase, context.userId, savedId, data.plan).catch((error) => {
+  console.error("[saveRoadmapStaged] resource metadata save failed:", error);
+});
 let examWarning=false
 if(data.mode==="exam"&&data.trackDate){
 try{
@@ -744,13 +824,81 @@ export const getRoadmap = createServerFn({ method: "GET" })
     if (error) throw dbError(error, "getRoadmap");
     if (!roadmap) throw new Error("Roadmap not found");
 
-    const { data: messages } = await context.supabase
-      .from("chat_messages")
-      .select("id, role, content, created_at")
-      .eq("roadmap_id", data.id)
-      .order("created_at");
-
-    return { roadmap, messages: messages ?? [] };
+    const [messages, resources, documents] = await Promise.all([
+      context.supabase
+        .from("chat_messages")
+        .select("id, role, content, created_at")
+        .eq("roadmap_id", data.id)
+        .order("created_at"),
+      context.supabase
+        .from("roadmap_resources")
+        .select("id,topic_id,resource_type,title,url,source,description,duration,language,verification_status,verified_at")
+        .eq("roadmap_id", data.id)
+        .order("created_at", { ascending: false }),
+      context.supabase
+        .from("roadmap_documents")
+        .select("id,topic_id,title,pdf_storage_path,content_version,language,generation_status,updated_at")
+        .eq("roadmap_id", data.id)
+        .order("updated_at", { ascending: false }),
+    ]);
+    if (resources.error) throw dbError(resources.error, "getRoadmap.resources");
+    if (documents.error) throw dbError(documents.error, "getRoadmap.documents");
+    if (messages.error) throw dbError(messages.error, "getRoadmap.messages");
+    const savedByTopic = new Map<string, typeof resources.data>();
+    for (const resource of resources.data ?? []) {
+      const current = savedByTopic.get(resource.topic_id) ?? [];
+      current.push(resource);
+      savedByTopic.set(resource.topic_id, current);
+    }
+    const plan = JSON.parse(JSON.stringify(roadmap.plan)) as Record<string, unknown>;
+    const attachSavedResources = (topic: Record<string, unknown>, topicId: string) => {
+      const saved = savedByTopic.get(topicId);
+      if (!saved?.length) return;
+      const previous =
+        topic.cachedResources && typeof topic.cachedResources === "object"
+          ? (topic.cachedResources as Record<string, unknown>)
+          : {};
+      const picked = (type: "video" | "reading") => {
+        const row = saved.find(
+          (item) => item.resource_type === type && item.verification_status !== "failed",
+        );
+        return row
+          ? {
+              url: row.url,
+              title: row.title,
+              source: row.source ?? undefined,
+              description: row.description ?? undefined,
+              duration: row.duration ?? undefined,
+            }
+          : null;
+      };
+      topic.cachedResources = {
+        ...previous,
+        youtube: picked("video") ?? previous.youtube ?? null,
+        docs: picked("reading") ?? previous.docs ?? null,
+        prefetched: true,
+      };
+    };
+    const phases = Array.isArray(plan.phases) ? (plan.phases as Record<string, unknown>[]) : [];
+    for (const [phaseIndex, phase] of phases.entries()) {
+      const days = Array.isArray(phase.days) ? (phase.days as Record<string, unknown>[]) : [];
+      for (const [dayIndex, day] of days.entries()) {
+        const topics = Array.isArray(day.topics) ? (day.topics as Record<string, unknown>[]) : [];
+        for (const [topicIndex, topic] of topics.entries()) {
+          attachSavedResources(topic, `${phaseIndex}-${dayIndex}-${topicIndex}`);
+        }
+      }
+    }
+    const highPriority = Array.isArray(plan.highPriorityTopics)
+      ? (plan.highPriorityTopics as Record<string, unknown>[])
+      : [];
+    highPriority.forEach((topic, index) => attachSavedResources(topic, `p-${index}`));
+    return {
+      roadmap: { ...roadmap, plan: plan as Json },
+      messages: messages.data ?? [],
+      resources: resources.data ?? [],
+      documents: documents.data ?? [],
+    };
   });
 
 export const updateProgress = createServerFn({ method: "POST" })
