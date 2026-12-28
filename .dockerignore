@@ -1,0 +1,9 @@
+node_modules
+.git
+.openai
+.env*
+*.local
+.output
+.tanstack
+dist
+*.log

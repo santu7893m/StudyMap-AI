@@ -5,8 +5,8 @@ import { generateTextWithFallback } from "./ai-gateway.server";
  * commentary, and — critically — truncated responses (token-limit cutoffs),
  * which are repaired by closing dangling strings/brackets.
  */
-export function extractJson(text: string): unknown {
-  let raw = text.trim();
+export function extractJson(text: string, allowRepair = true): unknown {
+  let raw = text.replace(/^\s*<think>[\s\S]*?<\/think>/i, "").trim();
   const fence = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fence) raw = fence[1];
 
@@ -58,7 +58,7 @@ export function extractJson(text: string): unknown {
   }
 
   // Last-resort: repair truncated JSON.
-  if (stack.length > 0) {
+  if (allowRepair && stack.length > 0) {
     const candidates: string[] = [];
     let body = raw.slice(start);
     // 1) close a dangling string, then close all open brackets
@@ -97,9 +97,11 @@ export function extractJson(text: string): unknown {
 }
 
 /** Generate a plan and parse it; retries once with a hard "JSON only" system prompt. */
-export async function generatePlanJson(prompt: string): Promise<Record<string, unknown>> {
-  const first = await generateTextWithFallback({ prompt });
+export async function generatePlanJson(prompt: string, options?: {strictRoadmap?: boolean; deadline?: AbortSignal}): Promise<Record<string, unknown>> {
+  const first = await generateTextWithFallback({ prompt, roadmap: options?.strictRoadmap, deadline:options?.deadline });
   const text = first?.text ?? "";
+  // Roadmap validation owns the single retry, including structural errors.
+  if (options?.strictRoadmap) return extractJson(text, false) as Record<string, unknown>;
   if (text.trim()) {
     try {
       return extractJson(text) as Record<string, unknown>;

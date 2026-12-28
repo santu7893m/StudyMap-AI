@@ -30,7 +30,7 @@ export function DailyStats({minutes,streak,done,total,pct}:{minutes:number;strea
  </div>)}</div>
 }
 type Day={date:string;minutes:number}
-export function Trends({days,xp,level,streak,activity}:{days:Day[];xp:number;level:number;streak:number;activity?:{created:number;started:number;returns:number}|null}){
+export function Trends({days,xp,level,streak,activity,analyticsAvailable=true}:{days:Day[];xp:number;level:number;streak:number;activity?:{created:number;started:number;returns:number}|null;analyticsAvailable?:boolean}){
  const [range,setRange]=useState(7)
  const sample=days.slice(-range)
  const total=sample.reduce((s,d)=>s+d.minutes,0)
@@ -49,16 +49,16 @@ export function Trends({days,xp,level,streak,activity}:{days:Day[];xp:number;lev
  return <>
  <section className={panel}>
   <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="flex items-center gap-2 font-display text-xl font-bold"><Clock3 className="text-teal-300" size={21}/>Study time</h2>
-  <div className="flex gap-1 rounded-xl bg-slate-950/60 p-1">{[7,30,90].map(n=><button key={n} aria-pressed={range===n} onClick={()=>setRange(n)} className="rounded-lg px-3 py-2 text-sm text-slate-400 aria-pressed:bg-slate-700 aria-pressed:text-white">{n} days</button>)}</div></div>
+  <div className="flex gap-1 rounded-xl bg-slate-950/60 p-1">{[7,30,90].map(n=><button key={n} aria-pressed={range===n} onClick={()=>setRange(n)} className="rounded-lg px-3 py-2 text-sm text-slate-400 aria-pressed:bg-slate-700 aria-pressed:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-300">{n} days</button>)}</div></div>
   <div className="my-6 grid grid-cols-3 gap-2">{[["Total time",duration(total)],["Active days",count+" / "+range],["Best day",best?duration(best):"—"]].map(([k,v])=><div key={k}><p className="text-sm text-slate-400">{k}</p><p className="mt-1 text-lg font-bold sm:text-2xl">{v}</p></div>)}</div>
-  {total?<><div className="flex h-44 items-end gap-1 border-b border-slate-600" style={{background:"repeating-linear-gradient(0deg,transparent,transparent 43px,#273346 43px,#273346 44px)"}}>
-  {bars.map(b=><div key={b.date} title={b.date+" · "+duration(b.value)} aria-label={b.date+" · "+duration(b.value)} className="mx-auto max-w-10 flex-1 rounded-t-md bg-gradient-to-t from-cyan-600 to-teal-300" style={{height:Math.max(2,b.value/max*100)+"%",opacity:b.value?1:.15}}/>)}</div>
+  {!analyticsAvailable?<div role="alert" className="rounded-2xl border border-amber-300/30 bg-amber-300/5 p-6 text-center"><strong>Study history unavailable</strong><p className="mt-2 text-sm text-slate-400">Recorded session totals could not be loaded. This view is not showing zero activity.</p></div>:total?<><div className="flex h-44 items-end gap-1 border-b border-slate-600" style={{background:"repeating-linear-gradient(0deg,transparent,transparent 43px,#273346 43px,#273346 44px)"}}>
+  {bars.map(b=><div key={b.date} role="img" title={b.date+" · "+duration(b.value)} aria-label={b.date+" · "+duration(b.value)} className="mx-auto max-w-10 flex-1 rounded-t-md bg-gradient-to-t from-cyan-600 to-teal-300" style={{height:Math.max(2,b.value/max*100)+"%",opacity:b.value?1:.15}}/>)}</div>
   <div className="mt-2 flex justify-between text-xs text-slate-400">{bars.filter((_,i)=>range===7||i% (range===30?5:3)===0).map(b=><span key={b.date}>{b.label}</span>)}</div>{range===90&&<p className="mt-2 text-xs text-slate-400">Grouped by week starting on the dates shown.</p>}</>:<div className="rounded-2xl border border-dashed border-slate-600 bg-slate-950/30 p-6 text-center">
   <BookOpen className="mx-auto mb-3 text-teal-300"/><strong>No sessions logged in the last {range} days</strong><p className="mt-2 text-sm text-slate-400">Use the focus timer on Today to record your first session.</p></div>}
  </section>
  <section className={panel+" mt-4"}>
   <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="flex items-center gap-2 font-display text-xl font-bold"><Sparkles size={21} className="text-teal-300"/>Level {level}</h2><span className="text-sm text-slate-300">{xp} XP earned</span></div>
-  <div className="my-4 h-2 rounded-full bg-slate-700" role="progressbar" aria-label="Current level" aria-valuenow={percent}><div className="h-full rounded-full bg-gradient-to-r from-teal-300 to-cyan-500" style={{width:percent+"%"}}/></div>
+  <div className="my-4 h-2 rounded-full bg-slate-700" role="progressbar" aria-label="Current level" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-valuetext={`${percent}% progress to level ${level + 1}; ${Math.max(0, goal - xp)} XP remaining`}><div className="h-full rounded-full bg-gradient-to-r from-teal-300 to-cyan-500" style={{width:percent+"%"}}/></div>
   <div className="flex flex-wrap justify-between gap-2 text-sm text-slate-300"><span>{Math.max(0,goal-xp)} XP to level {level+1}</span><span>Streak · {streak} {streak===1?"day":"days"}</span></div>
  </section>
  {activity&&<section className={panel+" mt-4"}><h2 className="flex items-center gap-2 font-display text-lg font-bold"><CalendarDays size={20} className="text-teal-300"/>Learning habits · 30 days</h2><dl className="mt-4 grid grid-cols-3 gap-2 text-sm">{[["New plans",activity.created],["Plans started",activity.started],["Return days",activity.returns]].map(([k,v])=><div key={k}><dt className="text-slate-400">{k}</dt><dd className="mt-1 text-xl font-bold text-teal-200">{v}</dd></div>)}</dl><details className="mt-4 text-sm text-slate-400"><summary className="cursor-pointer">How these are counted</summary>Plans start with a logged session. Return days count study days after the first in this period. Deleted plans are excluded.</details></section>}

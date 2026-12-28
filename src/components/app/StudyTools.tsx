@@ -6,6 +6,7 @@ import {supabase} from "@/integrations/supabase/client"
 import {links,nextTime,due} from "@/lib/reminders"
 import {dayKey} from "@/lib/review"
 import {Dialog,DialogContent,DialogTitle,DialogDescription,DialogTrigger} from "@/components/ui/dialog"
+import {notificationStateMessage,notificationSupport} from "@/lib/notification-support"
 
 type InstallEvent=Event&{prompt:()=>Promise<void>;userChoice:Promise<{outcome:string}>}
 let install:InstallEvent|undefined
@@ -56,12 +57,18 @@ export function StudyTools(){
  const [ready,setReady]=useState(false)
  const [installed,setInstalled]=useState(false)
  const [message,setMessage]=useState("")
+ const [notificationState,setNotificationState]=useState<ReturnType<typeof notificationSupport>>("unsupported")
  useEffect(()=>{
-   const sync=()=>{setClock(new Date());setSaved(read(key))}
+   const sync=()=>{
+     setClock(new Date())
+     setSaved(read(key))
+     setNotificationState(notificationSupport("Notification" in window?Notification:undefined))
+   }
    const timer=setInterval(sync,15000)
    window.addEventListener("focus",sync)
    window.addEventListener("storage",sync)
    const update=()=>{setReady(!!install);setInstalled(window.matchMedia("(display-mode: standalone)").matches||!!(navigator as Navigator&{standalone?:boolean}).standalone)}
+    setNotificationState(notificationSupport("Notification" in window?Notification:undefined))
    update();setSaved(read(key));setTime(read(key)||"18:00")
    window.addEventListener("study-install",update)
    return ()=>{clearInterval(timer);window.removeEventListener("focus",sync);window.removeEventListener("storage",sync);window.removeEventListener("study-install",update)}
@@ -74,6 +81,7 @@ export function StudyTools(){
      let permission="unavailable"
      if("Notification" in window)permission=Notification.permission==="default"?await Notification.requestPermission().catch(()=>"denied"):Notification.permission
      localStorage.setItem(key,time)
+     setNotificationState(notificationSupport("Notification" in window?Notification:undefined))
      if(dayKey(next)!==dayKey())localStorage.setItem(key+":last",dayKey())
      else localStorage.removeItem(key+":last")
      setSaved(time)
@@ -101,6 +109,7 @@ export function StudyTools(){
  <button type="button" disabled={pending} className="text-sm text-rose-300 underline" onClick={()=>{try{localStorage.removeItem(key);localStorage.removeItem(key+":last");setSaved("");setMessage("Reminder off. Manage imported events in your calendar.")}catch{setMessage("Could not remove the reminder. Check browser storage.")}}}>Turn off</button></>}
  </div>
  <p className="text-sm text-slate-400">Keep StudyMap open and signed in for browser alerts. Sleeping tabs may delay delivery.</p>
+ <p className="text-sm text-slate-300">{notificationStateMessage(notificationState)}</p>
  {message&&<p role="status" className="text-sm text-teal-200">{message}</p>}
  <div className="space-y-3 border-t border-white/10 pt-4">
  <h3 className="font-semibold">While StudyMap is closed</h3>

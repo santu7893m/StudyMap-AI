@@ -272,6 +272,16 @@ function safeUrl(u: string): URL | null {
   }
 }
 
+export function isSearchResultUrl(rawUrl: string): boolean {
+  const u = safeUrl(rawUrl);
+  if (!u) return false;
+  const path = u.pathname.toLowerCase();
+  if (/(?:^|\/)(?:search|special:search)(?:\/|$)/.test(path)) return true;
+  return [...u.searchParams.keys()].some((key) =>
+    ["q", "search", "query"].includes(key.toLowerCase()),
+  );
+}
+
 /** Validate a YouTube video URL: must be /watch?v=<11 chars>, not a channel/playlist. */
 export function isValidYoutubeVideoUrl(rawUrl: string): boolean {
   if (!rawUrl || typeof rawUrl !== "string") return false;
@@ -297,10 +307,11 @@ export function isValidDocsUrl(rawUrl: string): boolean {
   if (!rawUrl || typeof rawUrl !== "string") return false;
   const u = safeUrl(rawUrl);
   if (!u) return false;
-  if (u.protocol !== "https:" && u.protocol !== "http:") return false;
+  if (u.protocol !== "https:") return false;
   const host = u.hostname.toLowerCase();
   if (HOMEPAGE_DOMAINS.has(host)) return false;
   if (BLOCKED_HOSTS.has(host)) return false;
+  if (isSearchResultUrl(u.href)) return false;
   const path = u.pathname.replace(/\/+$/, "");
   if (!path || path === "" || path === "/") return false;
   if (path.length < 2) return false;

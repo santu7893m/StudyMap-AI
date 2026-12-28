@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>StudyMap · Practice studio</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #08111e;
+      color: #edf6ff;
+      font: 16px/1.55 system-ui;
+      color-scheme: dark;
+    }
+    main {
+      max-width: 900px;
+      margin: auto;
+      padding: 5vw 5%;
+    }
+    header,
+    article,
+    section {
+      border: 1px solid #293952;
+      border-radius: 18px;
+      background: #101d30;
+      padding: 20px;
+      margin-bottom: 14px;
+    }
+    header {
+      background: linear-gradient(125deg, #093539, #112039);
+    }
+    h1 {
+      font-size: clamp(26px, 5vw, 42px);
+      line-height: 1.1;
+      margin: 12px 0;
+    }
+    h2 {
+      font-size: 20px;
+    }
+    strong,
+    a,
+    small {
+      color: #71efdc;
+    }
+    button,
+    input,
+    .btn {
+      font: inherit;
+      border: 1px solid #435470;
+      border-radius: 10px;
+      background: #172940;
+      color: inherit;
+      padding: 8px 12px;
+      margin: 4px;
+      max-width: 100%;
+    }
+    button,
+    .btn {
+      cursor: pointer;
+    }
+    button:hover,
+    .primary {
+      background: #65ead6;
+      color: #061420;
+    }
+    button:disabled {
+      opacity: 0.45;
+    }
+    article {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 12px;
+    }
+    article label {
+      flex: 1;
+      min-width: 150px;
+    }
+    h1,
+    label,
+    pre {
+      overflow-wrap: anywhere;
+    }
+    pre {
+      white-space: pre-wrap;
+    }
+    progress {
+      width: 100%;
+      accent-color: #65ead6;
+    }
+    p {
+      color: #c0d2e6;
+    }
+    @media print {
+      body,
+      header,
+      article,
+      section,
+      * {
+        background: white !important;
+        color: black !important;
+      }
+      button,
+      .tools,
+      section,
+      a {
+        display: none;
+      }
+      article {
+        break-inside: avoid;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <strong>STUDYMAP / OFFLINE STUDIO</strong>
+      <h1 id="title"></h1>
+      <p id="status" aria-live="polite"></p>
+      <progress id="bar"></progress>
+    </header>
+    <div class="tools">
+      <p>
+        Try the sample or open a Dashboard outline. Changes stay here until you
+        save a copy. No account or API key needed.
+      </p>
+      <label>Open outline <input type="file" id="file" accept=".json" /></label
+      ><br />
+      <label>Start <input type="date" id="date" /></label
+      ><button id="reset">Move unfinished work to today</button>
+      <p>Plan one topic per day. Drag to reorder or use the arrows.</p>
+    </div>
+    <div id="list"></div>
+    <div class="tools">
+      <button class="primary" id="save">Save outline</button
+      ><button id="csv">Export CSV</button
+      ><button onclick="window.print()">Print / PDF</button
+      ><a href="demo.html" download>Download offline studio</a>
+    </div>
+    <section>
+      <small>SAMPLE EXERCISE · LINEAR ALGEBRA</small>
+      <h2>Find the determinant</h2>
+      <p>
+        For an upper triangular matrix with rows (3, 1) and (0, 2), what is the
+        determinant?
+      </p>
+      <form id="quiz">
+        <input aria-label="Determinant" required type="number" /><button>
+          Check answer
+        </button>
+      </form>
+      <p role="status" id="feedback"></p>
+    </section>
+    <script>
+      const el = (id) => document.getElementById(id),
+        local = (d) =>
+          [
+            d.getFullYear(),
+            String(d.getMonth() + 1).padStart(2, "0"),
+            String(d.getDate()).padStart(2, "0"),
+          ].join("-");
+      let plan = {
+          title: "Linear algebra essentials",
+          topics: [
+            "Interpret a vector",
+            "Multiply a matrix by a vector",
+            "Calculate a determinant",
+            "Find two eigenvalues",
+          ].map((title, i) => ({ title, done: i === 0 })),
+        },
+        drag;
+      el("date").value = local(new Date());
+      function move(i, j) {
+        plan.topics.splice(j, 0, plan.topics.splice(i, 1)[0]);
+        render();
+        el("list").children[j].querySelector("input").focus();
+      }
+      function render() {
+        const rows = plan.topics,
+          n = rows.filter((t) => t.done).length,
+          d = new Date(el("date").value + "T12:00");
+        el("title").textContent = plan.title;
+        el("status").textContent =
+          n +
+          " of " +
+          rows.length +
+          " complete · " +
+          (rows.find((t) => !t.done)?.title || "All done");
+        el("bar").max = rows.length;
+        el("bar").value = n;
+        el("list").replaceChildren();
+        rows.forEach((t, i) => {
+          const row = document.createElement("article"),
+            label = document.createElement("label"),
+            box = document.createElement("input"),
+            stamp = document.createElement("small");
+          box.type = "checkbox";
+          box.checked = t.done;
+          box.onchange = () => {
+            t.done = box.checked;
+            render();
+            el("list").children[i].querySelector("input").focus();
+          };
+          label.append(box, " " + t.title);
+          stamp.textContent = t.done ? "Complete" : local(d);
+          if (!t.done) d.setDate(d.getDate() + 1);
+          row.append(stamp, label);
+          row.draggable = true;
+          row.ondragstart = () => (drag = i);
+          row.ondragend = () => (drag = undefined);
+          row.ondragover = (e) => e.preventDefault();
+          row.ondrop = (e) => {
+            e.preventDefault();
+            if (Number.isInteger(drag)) move(drag, i);
+          };
+          for (const k of [-1, 1]) {
+            let b = document.createElement("button");
+            b.textContent = k < 0 ? "↑" : "↓";
+            b.setAttribute(
+              "aria-label",
+              "Move " + t.title + (k < 0 ? " up" : " down"),
+            );
+            b.disabled = !rows[i + k];
+            b.onclick = () => move(i, i + k);
+            row.append(b);
+          }
+          el("list").append(row);
+        });
+      }
+      el("date").onchange = () => {
+        if (!el("date").value) el("date").value = local(new Date());
+        render();
+      };
+      el("reset").onclick = () => {
+        el("date").value = local(new Date());
+        render();
+      };
+      el("file").onchange = async (e) => {
+        try {
+          const f = e.target.files[0];
+          if (!f) return;
+          if (f.size > 4000000) throw Error();
+          let p = JSON.parse(await f.text());
+          if (
+            typeof p.title !== "string" ||
+            p.title.length > 500 ||
+            !Array.isArray(p.topics) ||
+            !p.topics.length ||
+            p.topics.length > 3000 ||
+            p.topics.some(
+              (t) =>
+                typeof t.title !== "string" ||
+                t.title.length > 500 ||
+                typeof t.done !== "boolean",
+            )
+          )
+            throw Error();
+          plan = {
+            title: p.title,
+            topics: p.topics.map(({ title, done }) => ({ title, done })),
+          };
+          el("date").value = typeof p.start === "string" ? p.start : "";
+          el("date").onchange();
+        } catch {
+          alert("Choose a valid StudyMap outline up to 4 MB.");
+        }
+      };
+      function save(data, ext) {
+        let a = document.createElement("a");
+        a.href = URL.createObjectURL(
+          new Blob([data], {
+            type: ext === "csv" ? "text/csv" : "application/json",
+          }),
+        );
+        a.download = "study-outline." + ext;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      }
+      el("save").onclick = () =>
+        save(JSON.stringify({ ...plan, start: el("date").value }), "json");
+      el("csv").onclick = () =>
+        save(
+          [
+            "Topic,Status or date",
+            ...plan.topics.map(
+              (t, i) =>
+                "\"'" +
+                t.title.replaceAll('"', '""') +
+                '",' +
+                el("list").children[i].firstChild.textContent,
+            ),
+          ].join("\r\n"),
+          "csv",
+        );
+      el("quiz").onsubmit = (e) => {
+        e.preventDefault();
+        el("feedback").textContent =
+          e.target.elements[0].valueAsNumber === 6
+            ? "Correct. The diagonal product is 3 × 2 = 6."
+            : "Try again. Multiply the diagonal entries and subtract the product of the other two.";
+      };
+      render();
+    </script>
+  </main>
+</html>

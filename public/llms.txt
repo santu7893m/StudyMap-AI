@@ -1,3 +1,7 @@
 # StudyMap AI
 
-StudyMap AI creates skill and exam plans with topic resources, rapid revision, progress tracking and optional AI tutoring. New roadmaps require a personal AI key. Existing plans and self-checks remain accessible without one.
+Build skill and exam roadmaps with daily study sessions, resources and spaced review. Optional AI tutoring and search use connected providers. Reminders work in the open app or via an imported calendar event.
+
+- [Study planner](/)
+- [Privacy](/privacy)
+- [Terms](/terms)

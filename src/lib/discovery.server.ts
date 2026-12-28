@@ -8,8 +8,8 @@ import { sealSource, openSource } from "./key-vault.server";
 import { matchesTopic } from "./curriculum";
 import { searchTerms } from "./study-audit";
 import { directVideo } from "./video-lesson";
-import { liveSearch } from "./resources.server";
-import { providerSearch } from "./search-adapters.server";
+
+import { parallelSearch, providerSearch } from "./search-adapters.server";
 import { sourceIds, type Source } from "./discovery";
 
 type Hit = { title?: string; url?: string };
@@ -24,11 +24,26 @@ async function json(url: string, options: RequestInit = {}) {
 }
 async function webConnection(user: string) {
   const headers = getRequest().headers;
-  for (const source of sourceIds) {
-    if (source === "youtube") continue;
-    const token = headers.get("x-study-" + source);
-    if (token) return { source, key: await openSource(user, source, token) };
-  }
+  const connections = await Promise.allSettled(
+    sourceIds.flatMap((source) => {
+      if (source === "youtube") return [];
+      const token = headers.get("x-study-" + source);
+      return token
+        ? [openSource(user, source, token).then((key) => ({ source, key }))]
+        : [];
+    }),
+  );
+  if (!connections.length) return;
+  const engines = connections.flatMap((r) =>
+    r.status === "fulfilled" ? [r.value] : [],
+  );
+  if (!engines.length) throw Error("Invalid resource connections");
+  return (query: string, domains: string[], exclude: string[] = []) =>
+    parallelSearch(
+      engines.map((e) =>
+        providerSearch(e.source, e.key, query, domains, exclude),
+      ),
+    );
 }
 function google(key: string, params: Record<string, string>) {
   return json(
@@ -41,7 +56,14 @@ function google(key: string, params: Record<string, string>) {
 }
 export async function register(source: Source, user: string) {
   const key = getRequest().headers.get("x-study-key")?.trim();
-  if (!key || !/^[a-zA-Z0-9._~-]{12,512}$/.test(key))
+  if (
+    !key ||
+    !(
+      source === "google"
+        ? /^[a-zA-Z0-9._~-]{12,512}:[a-zA-Z0-9_:-]{1,100}$/
+        : /^[a-zA-Z0-9._~-]{12,512}$/
+    ).test(key)
+  )
     return { error: "Check the key format." };
   try {
     if (source === "youtube")
@@ -66,7 +88,7 @@ export async function discover(
   level: Level = "any",
   avoid: string[] = [],
   lookup = "",
-  resourceLanguage="English",
+  resourceLanguage = "English",
 ) {
   const headers = getRequest().headers;
   const key = async (source: Source) => {
@@ -86,22 +108,18 @@ export async function discover(
   ]);
   const focus = lookup.trim() || topic;
   const query =
-    searchTerms(course, focus).slice(0, 335) + (/^english$/i.test(resourceLanguage)?"":" "+resourceLanguage) +
+    searchTerms(course, focus).slice(0, 335) +
+    (/^english$/i.test(resourceLanguage) ? "" : " " + resourceLanguage) +
     (level === "any" ? "" : " " + level);
   const web = async (video: boolean): Promise<Hit[]> => {
     const q = query + (video ? " lesson" : " explanation examples");
     if (engine)
-      return providerSearch(
-        engine.source,
-        engine.key,
+      return engine(
         q,
         video ? ["youtube.com"] : [],
         video ? [] : ["youtube.com", "youtu.be"],
       );
-    return liveSearch(q, {
-      limit: 6,
-      ...(video ? { includeDomains: ["youtube.com"] } : {}),
-    });
+    return []; // Public catalog fallback only when no user search service was requested.
   };
   async function video() {
     if (!wantVideo) return null;
@@ -185,7 +203,8 @@ export async function discover(
       new TextEncoder().encode(
         JSON.stringify([
           kind,
-          focus,resourceLanguage,
+          focus,
+          resourceLanguage,
           course.trim().toLowerCase(),
           topic.trim().toLowerCase(),
           level,
@@ -284,9 +303,7 @@ export async function openBook(user: string, course: string, chapter: string) {
     "math.libretexts.org",
     "openbooks.lib.msu.edu",
   ];
-  const result = await providerSearch(
-    engine.source,
-    engine.key,
+  const result = await engine(
     searchTerms(course, chapter).slice(0, 230) + " open textbook filetype:pdf",
     domains,
   );

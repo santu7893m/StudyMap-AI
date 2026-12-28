@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
   ExternalLink,
   Maximize2,
@@ -189,7 +190,7 @@ export function LearningHubDoc({
     <button
       type="button"
       onClick={onAskAtlas}
-      className="inline-flex items-center gap-1.5 rounded-full bg-gradient-primary px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-glow hover:opacity-90"
+      className="inline-flex items-center gap-1.5 rounded-full bg-gradient-primary px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-glow hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       aria-label="Ask Atlas about this document"
     >
       <MessageCircle className="h-3.5 w-3.5" /> Ask Atlas
@@ -201,7 +202,7 @@ export function LearningHubDoc({
       <button
         type="button"
         onClick={() => setMode("reader")}
-        className={`inline-flex items-center gap-1 px-2 py-1 text-xs ${
+        className={`inline-flex items-center gap-1 px-2 py-1 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-300 ${
           mode === "reader"
             ? "bg-primary text-primary-foreground"
             : "bg-surface/40 hover:bg-surface/70"
@@ -213,7 +214,7 @@ export function LearningHubDoc({
       <button
         type="button"
         onClick={() => setMode("web")}
-        className={`inline-flex items-center gap-1 px-2 py-1 text-xs ${
+        className={`inline-flex items-center gap-1 px-2 py-1 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-300 ${
           mode === "web"
             ? "bg-primary text-primary-foreground"
             : "bg-surface/40 hover:bg-surface/70"
@@ -246,14 +247,14 @@ export function LearningHubDoc({
               href={url}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-primary hover:underline"
+              className="inline-flex items-center gap-1 text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-300"
             >
               <ExternalLink className="h-3 w-3" /> Open
             </a>
             <button
               type="button"
               onClick={() => setFullscreen(true)}
-              className="inline-flex items-center gap-1 rounded-md border border-border bg-surface/40 px-2 py-1 hover:bg-surface/70"
+              className="inline-flex items-center gap-1 rounded-md border border-border bg-surface/40 px-2 py-1 hover:bg-surface/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-300"
               aria-label="Expand to fullscreen"
             >
               <Maximize2 className="h-3 w-3" /> Expand
@@ -262,20 +263,23 @@ export function LearningHubDoc({
         </div>
       </div>
 
-      {fullscreen && (
-        <div className="fixed inset-0 z-50 flex flex-col bg-background">
+      <Dialog open={fullscreen} onOpenChange={setFullscreen}>
+        <DialogContent className="!fixed !inset-0 !h-dvh !w-screen !max-w-none !translate-x-0 !translate-y-0 !gap-0 flex flex-col overflow-hidden rounded-none border-0 bg-background p-0 [&>button]:hidden">
           <div className="flex items-center gap-3 border-b border-border bg-background/95 px-4 py-2.5 backdrop-blur">
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold">{title}</p>
+              <DialogTitle className="truncate text-sm font-semibold">{title}</DialogTitle>
             </div>
             {modeToggle}
+            <DialogDescription className="sr-only">
+              Full-screen reading view. Press Escape to return to the lesson.
+            </DialogDescription>
             <span className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface/40 px-2.5 py-1 font-mono text-xs">
               <Clock className="h-3 w-3" /> {spentLabel}
             </span>
             <button
               type="button"
               onClick={() => setFullscreen(false)}
-              className="inline-flex items-center gap-1 rounded-md border border-border bg-surface/40 px-2.5 py-1 text-xs hover:bg-surface/70"
+              className="inline-flex items-center gap-1 rounded-md border border-border bg-surface/40 px-2.5 py-1 text-xs hover:bg-surface/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-300"
               aria-label="Exit fullscreen"
             >
               <Minimize2 className="h-3 w-3" /> Collapse
@@ -285,8 +289,8 @@ export function LearningHubDoc({
             {mode === "reader" ? readerPane : iframe}
             {onAskAtlas && <div className="absolute bottom-4 right-4">{askAtlasBtn}</div>}
           </div>
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

@@ -649,11 +649,26 @@ function TopicResources({
   topicId?: string | null;
   topicTitle: string;
 }) {
-  const { state, retry } = useTopicResources(topic, courseContext, cached);
+  const { state, retry } = useTopicResources(
+    topic,
+    courseContext,
+    cached,
+    !!roadmapId,
+    roadmapId,
+    topicId,
+  );
+  const requestResources = () => {
+    if (
+      roadmapId &&
+      !window.confirm("Searching may use your connected search-provider quota. Continue?")
+    )
+      return;
+    retry();
+  };
   return (
     <TopicResourceRow
       state={state}
-      retry={retry}
+      retry={requestResources}
       roadmapId={roadmapId}
       topicId={topicId}
       topicTitle={topicTitle}
@@ -673,7 +688,19 @@ function TextbookCard({
   roadmapId?: string | null;
 }) {
   const lookupName = textbook.query || textbook.title || courseContext;
-  const { state, retry } = useTextbookResource(lookupName, textbook.cachedDocs ?? null);
+  const { state, retry } = useTextbookResource(
+    lookupName,
+    textbook.cachedDocs ?? null,
+    !!roadmapId,
+  );
+  const requestBook = () => {
+    if (
+      roadmapId &&
+      !window.confirm("Searching may use your connected search-provider quota. Continue?")
+    )
+      return;
+    retry();
+  };
   const [open, setOpen] = useState(false);
 
   const link = state.status === "success" ? state.data.docs : null;
@@ -738,7 +765,7 @@ function TextbookCard({
                     url={link.url}
                     kind="textbook"
                     courseName={lookupName}
-                    onReported={retry}
+                    onReported={requestBook}
                   />
                 </div>
               );
@@ -753,9 +780,9 @@ function TextbookCard({
           </>
 
         ) : fallback ? (
-          <FallbackSearchLinks links={fallback} onRetry={retry} />
+          <FallbackSearchLinks links={fallback} onRetry={requestBook} />
         ) : (
-          <ResourceUnavailable label="official link" onRetry={retry} />
+          <ResourceUnavailable label="official link" onRetry={requestBook} />
         )}
       </div>
     </div>
@@ -794,7 +821,7 @@ const level=difficulty==="beginner"||difficulty==="intermediate"||difficulty==="
       
 
       {roadmapId&&created&&<Adaptive id={roadmapId} created={created} input={input} plan={plan} progress={progress}/>}
-      {roadmapId&&<CourseReading course={courseContext} weeks={phases.map(phase=>(phase.days??[]).flatMap(day=>day.topics??[]))}/>}
+      {roadmapId&&<CourseReading roadmapId={roadmapId} course={courseContext} weeks={phases.map(phase=>(phase.days??[]).flatMap(day=>day.topics??[]))}/>}
       {plan.formulae && plan.formulae.length > 0 && <FormulaePanel formulae={plan.formulae} />}
 
 

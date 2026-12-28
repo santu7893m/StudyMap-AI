@@ -13,6 +13,8 @@ import {
 import { matchesTopic } from "../src/lib/curriculum.ts";
 import { reading } from "../src/lib/readings.ts";
 import { directVideo } from "../src/lib/video-lesson.ts";
+import {roadmapLibraryMatches} from "../src/lib/library-search.ts";
+import {notificationStateMessage,notificationSupport} from "../src/lib/notification-support.ts";
 for (const course of ["Film making", "Filmmaking", "Film-making"]) {
   const subject = "Understanding shot composition";
   const lesson = filmLesson(course, subject);
@@ -37,10 +39,13 @@ saveSource("youtube", "sealed3");
 assert.deepEqual(sourceHeaders(), {
   "x-study-youtube": "sealed3",
   "x-study-exa": "sealed2",
+  "x-study-tavily": "sealed1",
 });
 activateSource("tavily");
 assert.equal(webSource(getSources()), "tavily");
 saveSource("tavily");
+assert.equal(webSource(getSources()), "exa");
+activateSource("exa",false);
 assert.equal(webSource(getSources()), undefined);
 selectAccount("other");
 assert.deepEqual(sourceHeaders(), {});
@@ -85,6 +90,17 @@ globalThis.fetch = async () =>
   });
 assert.match((await libraryBook("Biology")).url, /openstax/);
 assert.equal(await libraryBook("Plant physiology"), null);
+const roadmaps=[
+ {id:"physics",title:"Physics prep",plan:{phases:[{days:[{topics:[{title:"Newton's laws"}]}]}]}},
+ {id:"python",title:"Python basics",plan:{phases:[{days:[{topics:[{title:"Classes and objects"}]}]}]}},
+];
+assert.deepEqual(roadmapLibraryMatches(roadmaps,"physics"),[roadmaps[0]]);
+assert.deepEqual(roadmapLibraryMatches(roadmaps,"newton laws"),[roadmaps[0]]);
+assert.deepEqual(roadmapLibraryMatches(roadmaps,"classes"),[roadmaps[1]]);
+assert.equal(roadmapLibraryMatches(roadmaps,"quantum").length,0);
+assert.equal(notificationSupport(undefined),"unsupported");
+assert.equal(notificationSupport({permission:"granted"}),"granted");
+assert.match(notificationStateMessage("denied"),/blocked/);
 console.log(
   "Filmmaking, five search adapters, switching, account isolation and open books passed",
 );

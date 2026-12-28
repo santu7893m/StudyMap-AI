@@ -16,9 +16,9 @@ export const Route = createFileRoute("/privacy")({
         property: "og:description",
         content: "How StudyMap AI collects, uses, and protects your data.",
       },
-      { property: "og:url", content: "https://example.org/privacy" },
+      { property: "og:url", content: (import.meta.env.VITE_SITE_URL || "http://localhost:5173") + "/privacy" },
     ],
-    links: [{ rel: "canonical", href: "https://example.org/privacy" }],
+    links: [{ rel: "canonical", href: (import.meta.env.VITE_SITE_URL || "http://localhost:5173") + "/privacy" }],
   }),
   component: PrivacyPolicy,
 });

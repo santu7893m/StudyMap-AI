@@ -3,7 +3,7 @@
 import { createLovableAuth } from "@lovable.dev/cloud-auth-js";
 import { supabase } from "../supabase/client";
 const lovableAuth = createLovableAuth({
-  oauthBrokerUrl: import.meta.env.VITE_AUTH_BROKER_URL || "/~oauth/initiate",
+  oauthBrokerUrl: "https://roadmap-wise-43.lovable.app/~oauth/initiate",
 });
 
 type SignInOptions = {

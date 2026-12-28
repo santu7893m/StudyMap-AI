@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { getRoadmap } from "@/lib/roadmaps.functions";
 import { logLearningEvent } from "@/lib/learning-hub.functions";
+import { nextLearningTab, type LearningTab } from "@/lib/learning-tabs";
 import { invalidateStudyData } from "@/lib/study-queries";
 import { LearningHubVideo, type VideoMetrics } from "@/components/learn/LearningHubVideo";
 import { LearningHubDoc, type DocMetrics } from "@/components/learn/LearningHubDoc";
@@ -22,7 +23,13 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { ArrowLeft, Check, Clock, Play, FileText, Loader2, MessageCircle, X, PanelRightOpen, PanelRightClose, Sparkles } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { ArrowLeft, Check, Clock, Play, FileText, Loader2, MessageCircle, PanelRightOpen, PanelRightClose, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import type { Plan } from "@/components/app/RoadmapTimeline";
 import { normalizePlan } from "@/lib/normalize-plan";
@@ -129,6 +136,7 @@ function LearningHubPage() {
       const duration = timer.getSeconds();
       if (!final && duration - flushRef.current.lastSent < FLUSH_MIN_DELTA_SECONDS) return;
 
+      try { if(localStorage.getItem("studymap:pause-learning")==="yes")return } catch {return}
       flushRef.current.pending = true;
       try {
         await logFn({
@@ -259,6 +267,17 @@ function LearningHubPage() {
     });
   };
 
+  const handleResourceTabKeyDown = (
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    current: LearningTab,
+  ) => {
+    const next = nextLearningTab(current, event.key);
+    if (!next) return;
+    event.preventDefault();
+    document.getElementById(`resource-tab-${next}`)?.focus();
+    switchTab(next);
+  };
+
   // Auto-complete detection for chips
   const videoDone = videoMetrics.percent >= 80;
   const docDone = docMetrics.scrollPct >= 80;
@@ -326,7 +345,7 @@ function LearningHubPage() {
 
   return (
     <div
-      className="flex h-screen flex-col"
+      className="flex h-dvh flex-col"
       style={{
         // Reading Room — warm editorial dark theme, scoped to this page
         ["--rr-bg" as string]: "#0F0D0B",
@@ -353,7 +372,7 @@ function LearningHubPage() {
           type="button"
           onClick={goBack}
           aria-label="Back to roadmap"
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-full transition-colors"
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E8B478]"
           style={{ border: "1px solid var(--rr-line)", color: "var(--rr-ink-dim)" }}
         >
           <ArrowLeft className="h-4 w-4" />
@@ -388,7 +407,7 @@ function LearningHubPage() {
             type="button"
             onClick={() => setRailOpen((v) => !v)}
             aria-label={railOpen ? "Hide Atlas" : "Show Atlas"}
-            className="hidden lg:grid h-9 w-9 place-items-center rounded-full transition-colors"
+            className="hidden lg:grid h-9 w-9 place-items-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E8B478]"
             style={{ border: "1px solid var(--rr-line)", color: "var(--rr-ink-dim)" }}
           >
             {railOpen ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}
@@ -396,7 +415,7 @@ function LearningHubPage() {
           <button
             type="button"
             onClick={markDone}
-            className="inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-medium transition-transform hover:scale-[1.02]"
+            className="inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-medium transition-transform hover:scale-[1.02] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0F0D0B]"
             style={{
               background: "linear-gradient(180deg, #F0C48A, #E8B478)",
               color: "#1A1410",
@@ -411,23 +430,37 @@ function LearningHubPage() {
       {/* Tabs — subtle serif-tinged pills */}
       {hasVideo && hasDoc && (
         <div
+          role="tablist"
+          aria-label="Study resources"
           className="flex items-center gap-1 px-5"
           style={{ borderBottom: "1px solid var(--rr-line)", background: "var(--rr-bg)" }}
         >
-          <RRTab active={tab === "video"} onClick={() => switchTab("video")} icon={<Play className="h-3.5 w-3.5" />} label="Video" done={videoDone} />
-          <RRTab active={tab === "notes"} onClick={() => switchTab("notes")} icon={<FileText className="h-3.5 w-3.5" />} label="Notes" done={docDone} />
+          <RRTab id="resource-tab-video" active={tab === "video"} onClick={() => switchTab("video")} onKeyDown={(event) => handleResourceTabKeyDown(event, "video")} icon={<Play className="h-3.5 w-3.5" />} label="Video" done={videoDone} />
+          <RRTab id="resource-tab-notes" active={tab === "notes"} onClick={() => switchTab("notes")} onKeyDown={(event) => handleResourceTabKeyDown(event, "notes")} icon={<FileText className="h-3.5 w-3.5" />} label="Notes" done={docDone} />
         </div>
       )}
 
       {/* Split layout — reader + collapsible atlas rail */}
       <div className="flex flex-1 min-h-0 flex-col lg:flex-row">
         {/* Reader pane */}
-        <div className="relative flex min-h-0 flex-1 flex-col" style={{ background: "var(--rr-bg)" }}>
+        <div
+          id={hasVideo && hasDoc ? "resource-panel" : undefined}
+          role={hasVideo && hasDoc ? "tabpanel" : undefined}
+          aria-labelledby={hasVideo && hasDoc ? `resource-tab-${tab}` : undefined}
+          tabIndex={hasVideo && hasDoc ? 0 : undefined}
+          className="relative flex min-h-0 flex-1 flex-col"
+          style={{ background: "var(--rr-bg)" }}
+        >
           {/* Vignette top/bottom to frame the reading column */}
           <div className="pointer-events-none absolute inset-x-0 top-0 h-8" style={{ background: "linear-gradient(180deg, rgba(0,0,0,0.35), transparent)" }} />
           {activeUrl ? (
             tab === "video" ? (
-              <LearningHubVideo url={activeUrl} onMetrics={onVideoMetrics} canAccrue={canAccrue} />
+              <LearningHubVideo
+                url={activeUrl}
+                title={activeTitle}
+                onMetrics={onVideoMetrics}
+                canAccrue={canAccrue}
+              />
             ) : (
               <LearningHubDoc
                 url={activeUrl}
@@ -562,54 +595,43 @@ function LearningHubPage() {
       />
 
       {/* Ask-Atlas slide-in drawer, sits above the doc fullscreen overlay */}
-      {docAtlasOpen && (
-        <div
-          className="fixed inset-0 z-[70] bg-background/70 backdrop-blur"
-          onClick={() => setDocAtlasOpen(false)}
-        >
-          <div
-            className="absolute right-0 top-0 bottom-0 flex w-full max-w-md flex-col border-l border-border bg-background shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
-              <div className="flex items-center gap-2">
-                <MessageCircle className="h-4 w-4 text-primary" />
-                <span className="text-sm font-semibold">Ask Atlas</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDocAtlasOpen(false)}
-                className="rounded-md p-1 hover:bg-surface/60"
-                aria-label="Close Atlas"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="flex-1 min-h-0">
-              <AtlasChat
-                roadmapId={roadmapId}
-                initialMessages={chatInitial}
-                introMessage={chatInitial[0].content}
-                onPlanUpdate={() => qc.invalidateQueries({ queryKey: ["roadmap", roadmapId] })}
-                onClose={() => setDocAtlasOpen(false)}
-              />
-            </div>
+      <Dialog open={docAtlasOpen} onOpenChange={setDocAtlasOpen}>
+        <DialogContent className="!fixed !inset-y-0 !right-0 !left-auto !top-0 !h-dvh !w-full !max-w-md !translate-x-0 !translate-y-0 !gap-0 flex flex-col overflow-hidden rounded-none border-l border-border bg-background p-0 [&>button]:hidden">
+          <div className="flex items-center gap-2 border-b border-border px-4 py-2.5">
+            <MessageCircle className="h-4 w-4 text-primary" />
+            <DialogTitle className="text-sm font-semibold">Ask Atlas</DialogTitle>
           </div>
-        </div>
-      )}
+          <DialogDescription className="sr-only">
+            Chat with Atlas about the reading while keeping your study session open.
+          </DialogDescription>
+          <div className="flex-1 min-h-0">
+            <AtlasChat
+              roadmapId={roadmapId}
+              initialMessages={chatInitial}
+              introMessage={chatInitial[0].content}
+              onPlanUpdate={() => qc.invalidateQueries({ queryKey: ["roadmap", roadmapId] })}
+              onClose={() => setDocAtlasOpen(false)}
+            />
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
 
 function TabButton({
+  id,
   active,
   onClick,
+  onKeyDown,
   icon,
   label,
   done,
 }: {
+  id: string;
   active: boolean;
   onClick: () => void;
+  onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) => void;
   icon: React.ReactNode;
   label: string;
   done: boolean;
@@ -617,8 +639,14 @@ function TabButton({
   return (
     <button
       type="button"
+      id={id}
+      role="tab"
+      aria-selected={active}
+      aria-controls="resource-panel"
+      tabIndex={active ? 0 : -1}
       onClick={onClick}
-      className="relative inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium transition-colors"
+      onKeyDown={onKeyDown}
+      className="relative inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E8B478]"
       style={{
         color: active ? "var(--rr-amber)" : "var(--rr-ink-mute)",
         fontFamily: "'JetBrains Mono', monospace",
@@ -637,7 +665,15 @@ function TabButton({
   );
 }
 
-function RRTab(props: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string; done: boolean }) {
+function RRTab(props: {
+  id: string;
+  active: boolean;
+  onClick: () => void;
+  onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) => void;
+  icon: React.ReactNode;
+  label: string;
+  done: boolean;
+}) {
   return <TabButton {...props} />;
 }
 
@@ -685,20 +721,17 @@ function MobileAtlas({
     <>
       <button
         onClick={() => setOpen(true)}
-        className="lg:hidden fixed bottom-16 right-4 grid h-12 w-12 place-items-center rounded-full bg-gradient-primary text-primary-foreground shadow-glow z-30"
+        className="lg:hidden fixed bottom-16 right-4 grid h-12 w-12 place-items-center rounded-full bg-gradient-primary text-primary-foreground shadow-glow z-30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
         aria-label="Open Atlas chat"
       >
         <MessageCircle className="h-5 w-5" />
       </button>
-      {open && (
-        <div
-          className="lg:hidden fixed inset-0 z-40 bg-background/80 backdrop-blur"
-          onClick={() => setOpen(false)}
-        >
-          <div
-            className="absolute inset-x-0 bottom-0 top-12 glass rounded-t-3xl overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="!fixed !inset-x-0 !bottom-0 !left-0 !top-12 !h-[calc(100dvh-3rem)] !w-full !max-w-none !translate-x-0 !translate-y-0 !gap-0 flex flex-col overflow-hidden rounded-t-3xl border-border p-0 glass [&>button]:hidden">
+            <DialogTitle className="sr-only">Atlas study companion</DialogTitle>
+            <DialogDescription className="sr-only">
+              Ask questions about your current study topic.
+            </DialogDescription>
             <AtlasChat
               roadmapId={roadmapId}
               initialMessages={chatInitial}
@@ -706,9 +739,8 @@ function MobileAtlas({
               onPlanUpdate={() => qc.invalidateQueries({ queryKey: ["roadmap", roadmapId] })}
               onClose={() => setOpen(false)}
             />
-          </div>
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

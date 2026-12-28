@@ -35,9 +35,10 @@ export function AtlasMemoriesPanel() {
   const clearAll = useServerFn(clearAllAtlasMemories);
   const qc = useQueryClient();
 
-  const { data, isLoading } = useQuery({
+  const { data, error, isError, isFetching, isLoading, refetch } = useQuery({
     queryKey: ["atlas-memories"],
     queryFn: () => fetchMemories(),
+    retry: false,
   });
 
   const del = useMutation({
@@ -76,19 +77,34 @@ export function AtlasMemoriesPanel() {
             variant="ghost"
             size="sm"
             className="text-xs text-muted-foreground hover:text-destructive"
+            disabled={clear.isPending}
             onClick={() => {
-              if (confirm("Clear everything Atlas has learned about you?")) clear.mutate();
+              if (window.confirm("Clear everything Atlas has learned about you?")) clear.mutate();
             }}
           >
-            Clear all
+            {clear.isPending ? "Clearing…" : "Clear all"}
           </Button>
         )}
       </div>
 
       <div className="mt-4">
+        {isError && (
+          <div role="alert" className="mb-3 rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm">
+            <p>{error instanceof Error ? error.message : "Could not load Atlas memories."}</p>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="mt-2"
+              disabled={isFetching}
+              onClick={() => void refetch()}
+            >
+              {isFetching ? "Retrying…" : "Retry"}
+            </Button>
+          </div>
+        )}
         {isLoading ? (
-          <div className="text-sm text-muted-foreground">Loading…</div>
-        ) : memories.length === 0 ? (
+          <div role="status" className="text-sm text-muted-foreground">Loading…</div>
+        ) : isError && !data ? null : memories.length === 0 ? (
           <div className="rounded-xl border border-dashed p-6 text-center">
             <Sparkles className="mx-auto h-5 w-5 text-muted-foreground" />
             <p className="mt-2 text-sm text-muted-foreground">
@@ -111,8 +127,10 @@ export function AtlasMemoriesPanel() {
                 </span>
                 <p className="flex-1 text-sm leading-relaxed">{m.content}</p>
                 <button
-                  aria-label="Forget this"
-                  className="opacity-0 transition group-hover:opacity-100 text-muted-foreground hover:text-destructive"
+                  aria-label={`Forget memory: ${m.content}`}
+                  title="Forget this memory"
+                  disabled={del.isPending && del.variables === m.id}
+                  className="opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary text-muted-foreground hover:text-destructive disabled:opacity-50"
                   onClick={() => del.mutate(m.id)}
                 >
                   <Trash2 className="h-3.5 w-3.5" />

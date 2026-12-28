@@ -1,4 +1,4 @@
-import {seal,requestKey} from "./key-vault.server"
+import {seal,requestKey,restore} from "./key-vault.server"
 import {getRequest} from "@tanstack/react-start/server"
 import {parsePersonal,providers} from "./personal-ai"
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
@@ -124,7 +124,9 @@ function personalAttempt(test=false):Attempt|null{
  if(!personal)return null
  const {provider,key}=personal
  const endpoint=DEFAULT_PROVIDERS.find(p=>p.name===provider)!
- return {provider,apiKey:key,baseURL:endpoint.baseURL,model:providers[provider].model}
+ const selected=!test&&headers.get("x-study-model")
+ if(selected&&!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,159}$/.test(selected))throw new PersonalProviderError("Invalid model selection.")
+ return {provider,apiKey:key,baseURL:endpoint.baseURL,model:selected||providers[provider].model}
 }
 export async function probePersonal(user:string):Promise<{ok:boolean,message:string,token?:string}>{
  const p=personalAttempt(true)
@@ -136,10 +138,12 @@ export async function probePersonal(user:string):Promise<{ok:boolean,message:str
    const result=await fetch(p.baseURL+(groq?"/models":"/chat/completions"),{
      method:groq?"GET":"POST",redirect:"manual",signal:controller.signal,
      headers:{"Content-Type":"application/json",Authorization:"Bearer "+p.apiKey},
-     ...(groq?{}:{body:JSON.stringify({model:p.model,messages:[{role:"user",content:"Reply with OK"}],max_tokens:512,stream:false})})
+     ...(groq?{}:{body:JSON.stringify({model:p.model,messages:[{role:"user",content:"Reply with OK"}],max_tokens:512,stream:false,...(p.provider==="nvidia"?{chat_template_kwargs:{enable_thinking:false}}:{})})})
    })
    if(!result.ok){
      console.warn("[AI connection]",p.provider,result.status)
+     if(result.status===410)return {ok:false,message:"The provider has retired this model endpoint. This does not mean your key is invalid. Update StudyMap and reconnect, or choose another provider."}
+     if(p.provider==="nvidia"&&[401,403].includes(result.status))return {ok:false,message:"NVIDIA denied inference access. Check that your key is active and has Public API Endpoints permission in NVIDIA. If it does, contact NVIDIA support to check your account access."}
      return {ok:false,message:result.status===429?"Rate limit reached. Try later or choose another provider.":[401,403].includes(result.status)?"Key rejected. Check the provider and key permissions.":result.status===402?"No quota available. Try another provider.":"Provider returned HTTP "+result.status+". Retry or choose another provider."}
    }
    const data=await result.json().catch(()=>null) as {data?:{id:string}[],choices?:{message?:{content?:string}}[]}|null
@@ -196,6 +200,11 @@ function isRetriableError(err: unknown): boolean {
 }
 
 export type GenerateArgs = {
+  roadmap?: boolean;
+  deadline?: AbortSignal;
+  question?: string;
+  account?: string;
+  language?: string;
   prompt?: string;
   system?: string;
   messages?: Array<{ role: "user" | "assistant" | "system"; content: string }>;
@@ -208,6 +217,7 @@ export type GenerateArgs = {
 export async function generateTextWithFallback(args: GenerateArgs): Promise<{
   text: string;
   used: { provider: string; model: string };
+  usage: { inputTokens?: number; outputTokens?: number };
 }> {
   const attempts = getAttempts();
   if (attempts.length === 0) {
@@ -222,13 +232,20 @@ export async function generateTextWithFallback(args: GenerateArgs): Promise<{
     const attempt = attempts[i];
     try {
       const provider = createOpenAICompatible({
-        name: attempt.provider, fetch:(input,init)=>fetch(input,{...init,redirect:"manual"}),
+        name: attempt.provider, fetch:(input,init)=>{
+          // Keep short study responses out of the model's reasoning token budget.
+          if(attempt.provider==="nvidia"&&attempt.model===providers.nvidia.model&&typeof init?.body==="string"){
+            const body=JSON.parse(init.body)
+            init={...init,body:JSON.stringify({...(args.roadmap?{max_tokens:8192}:{}),...body,chat_template_kwargs:{enable_thinking:false}})}
+          }
+          return fetch(input,{...init,redirect:"manual"})
+        },
         baseURL: attempt.baseURL,
         headers: { Authorization: `Bearer ${attempt.apiKey}` },
       });
 
       const model = provider(attempt.model);
-      const { text } = args.messages
+      const { text, usage } = args.messages
         ? await generateText({
             model,
             ...(args.system ? { system: args.system } : {}),
@@ -237,6 +254,7 @@ export async function generateTextWithFallback(args: GenerateArgs): Promise<{
         : await generateText({
             model,
             ...(args.system ? { system: args.system } : {}),
+            ...(args.deadline?{abortSignal:args.deadline,maxRetries:0}:{}),
             prompt: args.prompt ?? "",
           });
 
@@ -244,7 +262,14 @@ export async function generateTextWithFallback(args: GenerateArgs): Promise<{
         `[ai] ✓ ${attempt.provider} (${attempt.model}) [attempt ${i + 1}/${attempts.length}]`,
       );
 
-      return { text, used: { provider: attempt.provider, model: attempt.model } };
+      return {
+        text,
+        used: { provider: attempt.provider, model: attempt.model },
+        usage: {
+          inputTokens: usage?.inputTokens,
+          outputTokens: usage?.outputTokens,
+        },
+      };
     } catch (err) {
       const retriable = isRetriableError(err);
       console.warn(
@@ -252,6 +277,7 @@ export async function generateTextWithFallback(args: GenerateArgs): Promise<{
       );
       if(personalAttempt()){
         const status=(err as {statusCode?:number})?.statusCode
+        if(status===410)throw new PersonalProviderError("Your selected model has been retired. Open model settings and choose Provider default or another available model; your saved study content is unchanged.")
         throw new PersonalProviderError(status===429||status===402
           ?"Your provider quota or rate limit was reached. Wait and retry or go back to change providers."
           :status===401||status===403
@@ -338,7 +364,47 @@ export async function generateAtlasReply(args: GenerateArgs): Promise<{
   text: string;
   used: { provider: string; model: string };
 }> {
-  if(personalAttempt())return generateTextWithFallback(args);
+  const primary=personalAttempt()
+  const question=args.question
+  if(primary&&question&&question.length<=180&&(primary.provider==="nvidia"||primary.provider==="gemini")){
+    const other=primary.provider==="gemini"?"nvidia":"gemini"
+    const token=getRequest().headers.get("x-study-partner")
+    const controller=new AbortController()
+    const timer=setTimeout(()=>controller.abort(),20000)
+    const answer=async(p:Attempt)=>{
+      const response=await fetch(p.baseURL+"/chat/completions",{
+        method:"POST",redirect:"manual",signal:controller.signal,
+        headers:{"Content-Type":"application/json",Authorization:"Bearer "+p.apiKey},
+        body:JSON.stringify({model:p.model,max_tokens:900,stream:false,
+          ...(p.provider==="nvidia"&&p.model===providers.nvidia.model?{chat_template_kwargs:{enable_thinking:false}}:{}),
+          messages:[{role:"system",content:"You are Atlas. Answer in under 140 words in "+(args.language||"English")+". Use $...$ KaTeX for math. No HTML. "+(p.provider===other?"Answer with a short worked example and a check for common mistakes.":"Lead with the direct answer and reasoning.")},
+          {role:"user",content:question}]})
+      })
+      if(!response.ok)throw Error("Provider unavailable")
+      const data=await response.json() as {choices?:{message?:{content?:string},finish_reason?:string}[]}
+      const choice=data.choices?.[0],text=choice?.message?.content?.trim()
+      if(!text||choice?.finish_reason==="length"||text.includes("<<<UPDATED_PLAN>>>"))throw Error("Incomplete answer")
+      return {text,used:{provider:p.provider,model:p.model}}
+    }
+    try{
+      const first=answer(primary)
+      if(!token||!args.account)return await first
+      const account=args.account
+      const second=(async()=>{
+        const request=new Request("https://localhost/",{headers:{"x-study-provider":other,"x-study-sealed":token}})
+        await restore(request,account)
+        const key=requestKey(request)
+        if(!key)throw Error("Missing partner")
+        return answer({provider:other,apiKey:key.key,model:providers[other].model,baseURL:DEFAULT_PROVIDERS.find(p=>p.name===other)!.baseURL})
+      })()
+      const winner=await Promise.any([first,second])
+      const companion=await Promise.race([(winner.used.provider===other?first:second).catch(()=>null),new Promise<null>(resolve=>setTimeout(()=>resolve(null),1200))])
+      if(!companion||companion.text===winner.text)return winner
+      const [main,example]=winner.used.provider===other?[companion,winner]:[winner,companion]
+      return {...main,text:main.text+"\n\n**Worked example**\n\n"+example.text}
+    }finally{clearTimeout(timer);controller.abort()}
+  }
+  if(primary)return generateTextWithFallback(args);
   const TIMEOUT_MS = 12000;
 
   // 1. Lovable AI Gateway (Gemini 3 Flash) — fastest path, no user key needed
@@ -394,4 +460,13 @@ export async function generateAtlasReply(args: GenerateArgs): Promise<{
 
   // 3. Safety net — full provider rotation (Gemini direct / OpenAI / etc.)
   return generateTextWithFallback(args);
+}
+
+export async function modelCatalog():Promise<string[]>{
+ const p=personalAttempt()
+ if(!p)return []
+ const res=await fetch(p.baseURL+"/models",{headers:{Authorization:"Bearer "+p.apiKey},signal:AbortSignal.timeout(8000),redirect:"error"})
+ if(!res.ok)return []
+ const rows=(await res.json() as {data?:{id:string}[]}).data
+ return Array.isArray(rows)?rows.map(r=>r.id).filter(id=>typeof id==="string"&&/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,159}$/.test(id)).sort():[]
 }

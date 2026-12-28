@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
+import { dbError } from "@/lib/db-errors";
 
 /**
  * Atlas grounding: find topics in the user's roadmap that match the current
@@ -88,10 +89,11 @@ export async function buildGroundingBlock(args: {
 
   let cached: Array<{ url: string; title: string | null; content: string }> = [];
   if (urls.length > 0) {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("resource_cache")
       .select("url, title, content")
       .in("url", urls);
+    if (error) throw dbError(error, "buildAtlasGroundingBlock");
     cached = data ?? [];
   }
 

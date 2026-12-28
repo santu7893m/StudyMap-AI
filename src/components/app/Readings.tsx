@@ -1,3 +1,4 @@
+import {readingUrl} from "@/lib/resource-ready"
 import { courseBook, filmLesson } from "@/lib/course-library";
 import { webSource } from "@/lib/discovery";
 import { aiHeaders } from "@/lib/personal-ai";
@@ -12,6 +13,12 @@ import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 
 import { explainReading, findVideo, findBook } from "@/lib/reading.functions";
+import {
+  generateTopicDocument,
+  getTopicDocument,
+  saveTopicPdfPath,
+} from "@/lib/topic-documents.functions";
+import { supabase } from "@/integrations/supabase/client";
 import { directVideo, lessonVideo } from "@/lib/video-lesson";
 import { Youtube } from "lucide-react";
 import { reading, type Lesson, type Reading } from "@/lib/readings";
@@ -60,18 +67,21 @@ function Pdf({
   );
 }
 export function CourseReading({
+  roadmapId,
   course,
   weeks,
 }: {
+  roadmapId?: string | null;
   course: string;
   weeks: Lesson[][];
 }) {
   const sources = useSyncExternalStore(subscribeSources, getSources, () => "");
   const known = courseBook(course);
   const lookup = useServerFn(findBook);
+  const [allowSearch, setAllowSearch] = useState(false);
   const book = useQuery({
     queryKey: ["course-book", course, sources],
-    enabled: !!course && !known,
+    enabled: !!course && !known && (!roadmapId || allowSearch),
     staleTime: 86400000,
     retry: false,
     queryFn: () =>
@@ -126,9 +136,17 @@ export function CourseReading({
             <button
               type="button"
               className={chip}
-              onClick={() => void book.refetch()}
+              onClick={() => {
+                if (
+                  roadmapId &&
+                  !window.confirm("Searching may use your connected search-provider quota. Continue?")
+                )
+                  return;
+                if (roadmapId && !allowSearch) setAllowSearch(true);
+                else void book.refetch();
+              }}
             >
-              Retry book search
+              {roadmapId ? "Find or refresh open textbook" : "Retry book search"}
             </button>
           )}
           {items.length > 0 && (
@@ -264,7 +282,13 @@ async function findArticle(course: string, topic: string) {
     title: page.title,
   };
 }
-export function TopicReading({
+import {createContext,useContext} from "react";
+import {TopicReading as SessionReading} from "./SessionReadings";
+export const PermanentStorage = createContext(true);
+export function TopicReading(props: Parameters<typeof StoredReading>[0]){
+  return useContext(PermanentStorage) ? <StoredReading {...props}/> : <SessionReading {...props}/>;
+}
+function StoredReading({
   roadmapId,
   topicId,
   preferredLanguage="English",resourceLanguage="English",
@@ -320,11 +344,15 @@ export function TopicReading({
     );
   const film = filmLesson(course, subject);
   const selected =
-    film ??
+    directVideo(topic.cachedResources?.youtube?.url,topic.cachedResources?.youtube?.title) ?? film ??
     (candidate && (legacy || matchesTopic(subject, candidate.title))
       ? candidate
       : undefined);
   const fetchVideo = useServerFn(findVideo);
+  const loadSavedDocument = useServerFn(getTopicDocument);
+  const generateSavedDocument = useServerFn(generateTopicDocument);
+  const savePdfPath = useServerFn(saveTopicPdfPath);
+  const [discoverOnDemand, setDiscoverOnDemand] = useState(false);
   const lookup =
     typeof topic.lookup === "string" ? topic.lookup.trim().slice(0, 100) : "";
 
@@ -339,7 +367,7 @@ export function TopicReading({
       !!selected,
       !!selected?.article,
     ],
-    enabled: visible && (!selected || !selected.article),
+    enabled: visible && (!roadmapId || discoverOnDemand) && (!selected || !selected.article),
     retry: false,
     staleTime: 3600000,
     queryFn: () =>
@@ -352,6 +380,8 @@ export function TopicReading({
           lookup,resourceLanguage,
           video: !selected,
           site: !selected?.article,
+          roadmapId: roadmapId ?? undefined,
+          topicId: roadmapId ? topicId : undefined,
         },
       }),
   });
@@ -373,16 +403,21 @@ export function TopicReading({
     queryKey: ["reference", course, subject],
     queryFn: () => findArticle(course, subject),
     enabled:
-      visible && !rawClip?.article && !extra.data?.article && !extra.isFetching,
+      visible &&
+      (!roadmapId || discoverOnDemand) &&
+      !rawClip?.article &&
+      !extra.data?.article &&
+      !extra.isFetching,
     staleTime: Infinity,
     retry: false,
   });
-  const rawSite =
+  const savedSite=readingUrl(topic.cachedResources?.docs?.url)
+  const rawSite = savedSite ||
     rawClip?.article ||
     extra.data?.article?.url ||
     article.data?.site ||
-    base.site ||
-    base.doc;
+    readingUrl(base.site) ||
+    readingUrl(base.doc);
   const web = useQuality(
     roadmapId || course,
     topicId,
@@ -395,11 +430,11 @@ export function TopicReading({
       ? {
           url: rawSite,
           title:
-            extra.data?.article?.title || article.data?.title || base.title,
+            (savedSite && topic.cachedResources?.docs?.title) || extra.data?.article?.title || article.data?.title || base.title,
         }
       : undefined,
   );
-  const site = web.item?.url;
+  const site = readingUrl(web.item?.url);
   const exact =
     legacy ||
     subject === course ||
@@ -408,7 +443,17 @@ export function TopicReading({
     topic.chapters?.join("\n") ||
     "Explain " + subject + " and work through one example from your course.";
 
-  async function readPaper() {
+  const discoverMissingResources = async () => {
+    if (
+      roadmapId &&
+      !window.confirm("Searching may use your connected search-provider quota. Continue?")
+    )
+      return;
+    setDiscoverOnDemand(true);
+    await Promise.all([extra.refetch(), article.refetch()]);
+  };
+
+  async function readPaper(regenerate = false) {
     if (busy) return;
     const tab = window.open("about:blank", "_blank");
     if (tab) {
@@ -420,20 +465,54 @@ export function TopicReading({
     }
     setBusy(true);
     try {
-      const id = JSON.stringify([roadmapId, topicId, course, subject,preferredLanguage]);
-      let blob = saved.current?.id === id ? saved.current.blob : null;
+      const id = JSON.stringify([roadmapId, topicId, course, subject, preferredLanguage]);
+      let blob = !regenerate && saved.current?.id === id ? saved.current.blob : null;
       if (!blob) {
-        const [{ topicPaper }, answer] = await Promise.all([
+        const [{ topicPaper }, persisted] = await Promise.all([
           import("@/lib/topic-paper"),
-          generate({
-            headers: aiHeaders(),
+          roadmapId && !regenerate
+            ? loadSavedDocument({ data: { roadmapId, topicId } })
+            : Promise.resolve(null),
+        ]);
+        if (persisted?.signedUrl && !persisted.document?.document_content?.trim()) {
+          if (tab && !tab.closed) tab.location.replace(persisted.signedUrl);
+          else if (!tab) window.location.assign(persisted.signedUrl);
+          return;
+        }
+        let ai = regenerate ? "" : persisted?.document?.document_content?.trim() ?? "";
+        if (roadmapId && (regenerate || !ai)) {
+          const generated = await generateSavedDocument({
+            headers: aiHeaders("document"),
+            data: {
+              roadmapId,
+              topicId,
+              course: course.slice(0, 400),
+              topic: subject.slice(0, 500),
+              preferredLanguage,
+              regenerate,
+            },
+          });
+          ai = generated.document.document_content.trim();
+          if (
+            generated.usage?.inputTokens !== undefined ||
+            generated.usage?.outputTokens !== undefined
+          ) {
+            const input = generated.usage.inputTokens;
+            const output = generated.usage.outputTokens;
+            toast.info(
+              `Document usage via ${generated.usage.provider} (${generated.usage.model}): ${input === undefined ? "input tokens unavailable" : `${input.toLocaleString()} input tokens`} · ${output === undefined ? "output tokens unavailable" : `${output.toLocaleString()} output tokens`}. Provider cost is not reported.`,
+            );
+          }
+        } else if (!ai) {
+          const answer = await generate({
+            headers: aiHeaders("document"),
             data: {
               course: course.slice(0, 400),
               topic: subject.slice(0, 500),preferredLanguage,
             },
-          }).catch(() => null),
-        ]);
-        const ai = answer?.trim();
+          }).catch(() => null);
+          ai = answer?.trim() ?? "";
+        }
         const wiki = site === article.data?.site ? article.data : undefined;
         const body =
           ai ||
@@ -462,15 +541,30 @@ export function TopicReading({
               : undefined,
         });
         if (ai) saved.current = { id, blob };
+        if (ai && roadmapId && !persisted?.signedUrl) {
+          const { data: user } = await supabase.auth.getUser();
+          if (!user.user) throw new Error("Sign in again to save this PDF.");
+          const path = `${user.user.id}/${roadmapId}/${topicId}.pdf`;
+          const { error: uploadError } = await supabase.storage
+            .from("roadmap-pdfs")
+            .upload(path, blob, { contentType: "application/pdf", upsert: true });
+          if (uploadError) {
+            toast.warning("Your study document is saved. PDF storage failed; retry to rebuild it.");
+          } else {
+            await savePdfPath({ data: { roadmapId, topicId, path } });
+          }
+        }
       }
       const url = URL.createObjectURL(blob);
       if (tab && !tab.closed) tab.location.replace(url);
       else if (!tab) window.location.assign(url);
       window.setTimeout(() => URL.revokeObjectURL(url), 300000);
-    } catch {
+    } catch (error) {
       tab?.close();
       toast.error(
-        "Could not typeset this document. Retry to generate a fresh PDF.",
+        error instanceof Error
+          ? error.message
+          : "Could not prepare this document. Your saved content is preserved; retry the operation.",
       );
     } finally {
       setBusy(false);
@@ -478,6 +572,7 @@ export function TopicReading({
   }
   return (
     <div ref={root} className="mt-3 text-sm">
+      {topic.cachedResources?.reviewOf && <p className="mb-2">Unit review · {topic.cachedResources.reviewOf}</p>}
       <div className="grid gap-2 sm:grid-cols-2">
         <div className="min-w-0">
           {video.broken ? (
@@ -503,6 +598,8 @@ export function TopicReading({
                 ? "Checking video availability…"
                 : extra.data?.failed || extra.isError
                   ? "Search unavailable. Check your search key or quota."
+                  : roadmapId && !discoverOnDemand
+                    ? "No saved video. Find one when you are ready."
                   : sources
                     ? "No matching video found."
                     : "No matching public lecture. Connect YouTube or web search for more options."}
@@ -527,7 +624,7 @@ export function TopicReading({
                 </span>
                 {site !== rawSite
                   ? web.item?.title
-                  : rawClip?.article &&
+                  : savedSite ? topic.cachedResources?.docs?.title || subject : rawClip?.article &&
                       site.startsWith("https://en.wikipedia.org/wiki/")
                     ? decodeURIComponent(site.split("/wiki/")[1]).replaceAll(
                         "_",
@@ -546,24 +643,35 @@ export function TopicReading({
             <p className="py-2 text-muted-foreground">
               {article.isFetching || extra.isFetching
                 ? "Looking for a reading…"
+                : roadmapId && !discoverOnDemand
+                  ? "No saved external reading. Find one when you are ready."
                 : "Open the topic document below for notes and practice."}
             </p>
           )}
           {web.tools}
         </div>
       </div>
-      {(!clip || !site || web.broken || video.broken) &&
-        visible &&
-        !extra.isFetching && (
+      {roadmapId && visible && (!clip || !site || web.broken || video.broken) && (
+        <div className="mt-2">
+          <Sources />
+          <button
+            type="button"
+            className="ml-3 underline"
+            disabled={extra.isFetching || article.isFetching}
+            onClick={() => void discoverMissingResources()}
+          >
+            {extra.isFetching || article.isFetching ? "Searching…" : "Find or refresh resources"}
+          </button>
+        </div>
+      )}
+      {!roadmapId && (!clip || !site || web.broken || video.broken) &&
+        visible && !extra.isFetching && (
           <div className="mt-2 flex gap-3">
             <Sources />
             <button
               type="button"
               className="underline"
-              onClick={() => {
-                void extra.refetch();
-                void article.refetch();
-              }}
+              onClick={() => void discoverMissingResources()}
             >
               Retry
             </button>
@@ -582,11 +690,28 @@ export function TopicReading({
 
           disabled={busy}
           aria-busy={busy}
-          onClick={readPaper}
+          onClick={() => void readPaper()}
         >
           <FileText size={15} />
           {busy ? "Preparing PDF…" : "Read document (PDF)"}
         </button>
+        {roadmapId && (
+          <button
+            type="button"
+            className={chip}
+            disabled={busy}
+            onClick={() => {
+              if (
+                window.confirm(
+                  "Regenerating may consume AI provider quota. Your current saved document remains until the replacement is complete. Continue?",
+                )
+              )
+                void readPaper(true);
+            }}
+          >
+            Regenerate document
+          </button>
+        )}
         {base.doc && (
           <a className={chip} href={base.doc} target="_blank" rel="noreferrer">
             Course notes PDF

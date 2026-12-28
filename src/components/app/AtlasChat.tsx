@@ -1,8 +1,15 @@
+import {Popover as ModeMenu,PopoverContent as ModePanel,PopoverTrigger as ModeTrigger} from "@/components/ui/popover"
 import {ApiKey} from "@/components/app/ApiKey"
-import {aiHeaders} from "@/lib/personal-ai"
+import {aiHeaders,tutorHeaders} from "@/lib/personal-ai"
 import {languages,drills,type Language} from "@/lib/month-two";
-import {getAtlasStatus} from "@/lib/roadmaps.functions";
-import { useEffect, useRef, useState } from "react";
+import { applyAtlasPlanProposal, getAtlasStatus } from "@/lib/roadmaps.functions";
+import { summarizeAtlasPlan } from "@/lib/atlas-plan-preview";
+import {
+  readAtlasPlanProposal,
+  writeAtlasPlanProposal,
+  type AtlasPlanProposal,
+} from "@/lib/atlas-plan-proposal-storage";
+import { useEffect, useId, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -37,7 +44,7 @@ import {
 } from "@/lib/roadmaps.functions";
 import { toast } from "sonner";
 
-export type TutorMode = "default" | "explain_simply" | "exam_focused" | "detailed" | "quiz";
+export type TutorMode = "default" | "explain_simply" | "exam_focused" | "detailed" | "quiz" | "professor" | "socratic" | "interview" | "mentor" | "derive" | "debug" | "check" | "examples";
 
 const MODE_OPTIONS: Array<{
   id: TutorMode;
@@ -49,7 +56,7 @@ const MODE_OPTIONS: Array<{
   {
     id: "explain_simply",
     label: "Explain Simply",
-    hint: "ELI12",
+    hint: "Use an everyday analogy and a short example.",
     icon: Baby,
     promptPrefix: "Explain simply: ",
   },
@@ -67,16 +74,28 @@ const MODE_OPTIONS: Array<{
     icon: BookOpen,
     promptPrefix: "Give a detailed explanation of: ",
   },
+{...{"id":"professor","label":"Professor","hint":"Build a rigorous university lesson with definitions, assumptions and a worked example."},icon:BookOpen},
+{...{"id":"socratic","label":"Socratic","hint":"Use one guiding question at a time and wait for a response."},icon:BookOpen},
+{...{"id":"interview","label":"Interview","hint":"Conduct a mock interview one question at a time. Evaluate the response with a concrete rubric."},icon:BookOpen},
+{...{"id":"mentor","label":"Mentor","hint":"Propose a hands-on task, clear milestones and a way to test the result."},icon:BookOpen},
+{...{"id":"derive","label":"Derivation","hint":"Derive the result step by step, defining variables and checking assumptions and units."},icon:BookOpen},
+{...{"id":"debug","label":"Debug code","hint":"Identify the smallest reproducible problem, explain the cause and suggest a minimal change with tests. Never claim to execute code."},icon:BookOpen},
+{...{"id":"check","label":"Check understanding","hint":"Ask the learner to explain the idea and diagnose misconceptions before offering corrections."},icon:BookOpen},
+{...{"id":"examples","label":"Examples","hint":"Teach through two contrasting concrete examples and one independent exercise."},icon:BookOpen},
   {
     id: "quiz",
     label: "Generate Quiz",
-    hint: "MCQs",
+    hint: "Enter a topic to start a multiple-choice quiz.",
     icon: GraduationCap,
     promptPrefix: "Generate a quiz on: ",
   },
 ];
 
 export type ChatMessage = { id: string; role: "user" | "assistant"; content: string };
+
+function isPlanRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
 
 // --- Tutor-output detection helpers --------------------------------------
 // Models often return ```json or a bare JSON object instead of the required
@@ -246,6 +265,7 @@ const status=useQuery({queryKey:["atlas-status"],queryFn:()=>check({headers:aiHe
 const [outage,setOutage]=useState(false)
 const available=status.data?.configured&&!outage
 const [practice,setPractice]=useState(false)
+  const applyPlan = useServerFn(applyAtlasPlanProposal);
 const send = useServerFn(sendChatMessage);
   const del = useServerFn(deleteChatMessages);
   const editResend = useServerFn(editAndResendChatMessage);
@@ -260,6 +280,7 @@ const send = useServerFn(sendChatMessage);
       : [{ id: "intro", role: "assistant", content: introMessage ?? defaultIntro }],
   );
   const [input, setInput] = useState("");
+  const [modeOpen,showModes]=useState(false)
   const [mode, setMode] = useState<TutorMode>("default");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
@@ -267,12 +288,44 @@ const send = useServerFn(sendChatMessage);
   const [deletingIds, setDeletingIds] = useState<Set<string>>(() => new Set());
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [lastFailed, setLastFailed] = useState<string | null>(null);
+  const [planProposal, setPlanProposal] = useState<AtlasPlanProposal | null>(null);
+  const [proposalStorageReadyKey, setProposalStorageReadyKey] = useState<string | null>(null);
+  const [proposalStorageError, setProposalStorageError] = useState(false);
+  const revision=useRef(0)
+  function syncProposal(value:AtlasPlanProposal|null){
+    revision.current++
+    setPlanProposal(value)
+    void import("@/lib/studio-store").then(m=>m.proposal(roadmapId,value)).catch(()=>toast.error("Cloud sync failed. This change is only available in this tab."))
+  }
+  const proposalHeadingId = useId();
+  const proposalStorageKey = `studymap:atlas-plan-proposal:${roadmapId}`;
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const editRef = useRef<HTMLTextAreaElement>(null);
+  const proposalHeadingRef = useRef<HTMLHeadingElement>(null);
   const deletedMessageIdsRef = useRef<Set<string>>(new Set());
   const pendingDeletedLocalMessagesRef = useRef<Map<string, string>>(new Map());
+
+  const applyProposalMut = useMutation({
+    mutationFn: (proposal: AtlasPlanProposal) =>
+      applyPlan({
+        headers: aiHeaders(),
+        data: {
+          roadmapId: proposal.roadmapId,
+          basePlan: proposal.basePlan,
+          proposedPlan: proposal.proposedPlan,
+        },
+      }),
+      onSuccess: () => {
+      syncProposal(null);
+      onPlanUpdate();
+      toast.success("Roadmap updated");
+        setTimeout(() => inputRef.current?.focus(), 50);
+    },
+    onError: (error: unknown) =>
+      toast.error(error instanceof Error ? error.message : "Could not apply the roadmap proposal."),
+  });
 
   
   useEffect(() => {
@@ -289,17 +342,55 @@ const send = useServerFn(sendChatMessage);
   }, [defaultIntro, initialMessages, introMessage]);
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
-  }, [messages]);
+  }, [messages, planProposal]);
   useEffect(() => {
     if (editingId && editRef.current) {
       editRef.current.focus();
       editRef.current.setSelectionRange(editDraft.length, editDraft.length);
     }
   }, [editingId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (planProposal) proposalHeadingRef.current?.focus();
+  }, [planProposal]);
+  useEffect(() => {
+    setProposalStorageReadyKey(null);
+    setPlanProposal(null);
+    try {
+      const proposal = readAtlasPlanProposal(window.sessionStorage, proposalStorageKey, roadmapId);
+      setPlanProposal(proposal);
+      setProposalStorageError(false);
+    } catch {
+      setProposalStorageError(true);
+      toast.error("A pending Atlas proposal couldn't be restored. It was not applied.");
+    }
+    setProposalStorageReadyKey(proposalStorageKey);
+    const version=++revision.current
+    let cancelled=false
+    void import("@/lib/studio-store").then(m=>m.proposal(roadmapId)).then(remote=>{
+      if(!cancelled&&revision.current===version&&remote?.roadmapId===roadmapId&&isPlanRecord(remote.basePlan)&&isPlanRecord(remote.proposedPlan))setPlanProposal(remote)
+    }).catch(()=>{if(!cancelled)setProposalStorageError(true)})
+    return ()=>{cancelled=true}
+  }, [proposalStorageKey, roadmapId]);
+  useEffect(() => {
+    if (proposalStorageReadyKey !== proposalStorageKey) return;
+    const currentProposal =
+      planProposal?.roadmapId === roadmapId ? planProposal : null;
+    try {
+      writeAtlasPlanProposal(window.sessionStorage, proposalStorageKey, currentProposal);
+      if (currentProposal) setProposalStorageError(false);
+    } catch {
+      setProposalStorageError(true);
+      toast.error(
+        currentProposal
+          ? "This proposal couldn't be saved for this tab. Apply or discard it before leaving."
+          : "The saved Atlas proposal couldn't be cleared from this tab.",
+      );
+    }
+  }, [planProposal, proposalStorageKey, proposalStorageReadyKey, roadmapId]);
 
   const sendMut = useMutation({
     mutationFn: async (vars: { text: string; mode: TutorMode; localId: string }) =>
-      send({headers:aiHeaders(), data: { roadmapId, language,message: vars.text, mode: vars.mode } }),
+      send({headers:tutorHeaders(vars.text,vars.mode), data: { roadmapId, language,message: vars.text, mode: vars.mode } }),
     onSuccess: async (res, vars) => {
       if (
         deletedMessageIdsRef.current.has(vars.localId) ||
@@ -354,9 +445,13 @@ const send = useServerFn(sendChatMessage);
         return { ...current, messages: nextMessages };
       });
       setLastFailed(null);
-      if (res.updatedPlan) {
-        onPlanUpdate();
-        toast.success("Roadmap updated");
+      if (isPlanRecord(res.updatedPlan) && isPlanRecord(res.basePlan)) {
+        syncProposal({
+          roadmapId,
+          basePlan: res.basePlan,
+          proposedPlan: res.updatedPlan,
+        });
+        toast.info("Review Atlas's proposed roadmap changes before applying them.");
       }
       setTimeout(() => inputRef.current?.focus(), 50);
     },
@@ -368,7 +463,7 @@ const send = useServerFn(sendChatMessage);
 
   const editMut = useMutation({
     mutationFn: async (vars: { messageId: string; newContent: string }) =>
-      editResend({headers:aiHeaders(), data: { roadmapId, messageId: vars.messageId, language,newContent: vars.newContent } }),
+      editResend({headers:aiHeaders("atlas"), data: { roadmapId, messageId: vars.messageId, language,newContent: vars.newContent } }),
     onSuccess: (res) => {
       setMessages((prev) => [
         ...prev,
@@ -378,9 +473,13 @@ const send = useServerFn(sendChatMessage);
           content: res.reply || "Done.",
         },
       ]);
-      if (res.updatedPlan) {
-        onPlanUpdate();
-        toast.success("Roadmap updated");
+      if (isPlanRecord(res.updatedPlan) && isPlanRecord(res.basePlan)) {
+        syncProposal({
+          roadmapId,
+          basePlan: res.basePlan,
+          proposedPlan: res.updatedPlan,
+        });
+        toast.info("Review Atlas's proposed roadmap changes before applying them.");
       }
       setTimeout(() => inputRef.current?.focus(), 50);
     },
@@ -388,12 +487,23 @@ const send = useServerFn(sendChatMessage);
   });
 
   const isBusy = sendMut.isPending || editMut.isPending;
+  const isProposalStorageReady = proposalStorageReadyKey === proposalStorageKey;
+  const activePlanProposal =
+    planProposal?.roadmapId === roadmapId ? planProposal : null;
+  const hasPendingPlanProposal =
+    activePlanProposal !== null || applyProposalMut.isPending || !isProposalStorageReady;
+  const currentPlanPreview = activePlanProposal
+    ? summarizeAtlasPlan(activePlanProposal.basePlan)
+    : null;
+  const proposedPlanPreview = activePlanProposal
+    ? summarizeAtlasPlan(activePlanProposal.proposedPlan)
+    : null;
 
   const handleSend = (overrideText?: string, overrideMode?: TutorMode) => {
     const useMode = overrideMode ?? mode;
     const opt = MODE_OPTIONS.find((o) => o.id === useMode);
     const rawText = (overrideText ?? input).trim();
-    if (!available || !rawText || isBusy) return;
+    if (!available || !rawText || isBusy || hasPendingPlanProposal) return;
     const text =
       overrideText ||
       !opt?.promptPrefix ||
@@ -405,7 +515,7 @@ const send = useServerFn(sendChatMessage);
     if (!overrideText) setInput("");
     sendMut.mutate({ text, mode: useMode, localId });
     // Reset to default mode after a one-shot tutor action
-    if (useMode !== "default") setMode("default");
+    if (!["interview","socratic","mentor","check"].includes(useMode)) setMode("default");
   };
 
   const handleCopy = async (m: ChatMessage) => {
@@ -647,7 +757,7 @@ const send = useServerFn(sendChatMessage);
                               },
                             }}
                           >
-                            {normalizeAssistantContent(m.content)}
+                            {normalizeAssistantContent(m.content.replace(/<\/?center>/gi,""))}
                           </ReactMarkdown>
                         </div>
                       )}
@@ -728,6 +838,112 @@ const send = useServerFn(sendChatMessage);
           })}
         </AnimatePresence>
 
+        {!isProposalStorageReady && (
+          <div role="status" className="text-xs text-muted-foreground">
+            Checking for a saved Atlas proposal…
+          </div>
+        )}
+
+        {activePlanProposal && currentPlanPreview && proposedPlanPreview && (
+          <section
+            role="region"
+            aria-labelledby={proposalHeadingId}
+            className="rounded-xl border border-primary/30 bg-primary/5 p-4"
+          >
+            <h4
+              ref={proposalHeadingRef}
+              id={proposalHeadingId}
+              tabIndex={-1}
+              className="font-semibold focus:outline-none"
+            >
+              Review proposed roadmap changes
+            </h4>
+            <p aria-live="polite" className="mt-1 text-xs text-muted-foreground">
+              Your roadmap has not changed. Review this proposal and choose whether to apply it.
+            </p>
+            {proposalStorageError && (
+              <p role="status" className="mt-2 text-xs text-destructive">
+                This proposal could not be saved in this tab. Apply or discard it before navigating away.
+              </p>
+            )}
+            <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
+              <p className="rounded-lg bg-background/50 p-2">
+                Current: {currentPlanPreview.dayCount} days, {currentPlanPreview.topicCount} topics
+              </p>
+              <p className="rounded-lg bg-background/50 p-2">
+                Proposed: {proposedPlanPreview.dayCount} days, {proposedPlanPreview.topicCount} topics
+              </p>
+            </div>
+            <div className="mt-3 max-h-56 space-y-2 overflow-y-auto rounded-lg border border-border/70 bg-background/40 p-3 text-xs">
+              <p className="font-medium">{proposedPlanPreview.title}</p>
+              {proposedPlanPreview.phases.map((phase, phaseIndex) => (
+                <div key={`${phase.title}-${phaseIndex}`}>
+                  <p className="font-semibold">{phase.title}</p>
+                  {phase.days.map((day, dayIndex) => (
+                    <div key={`${day.label}-${dayIndex}`} className="ml-3 mt-1">
+                      <p className="text-muted-foreground">{day.label}</p>
+                      {day.topics.length > 0 && (
+                        <ul className="ml-4 list-disc">
+                          {day.topics.map((topic, topicIndex) => (
+                            <li key={`${topic}-${topicIndex}`}>{topic}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ))}
+              {proposedPlanPreview.highPriorityTopics.length > 0 && (
+                <div>
+                  <p className="font-semibold">High-priority topics</p>
+                  <ul className="ml-4 list-disc">
+                    {proposedPlanPreview.highPriorityTopics.map((topic, index) => (
+                      <li key={`${topic}-${index}`}>{topic}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <details className="border-t border-border/70 pt-2">
+                <summary className="cursor-pointer font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                  View complete proposal
+                </summary>
+                <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words text-[10px]">
+                  {JSON.stringify(activePlanProposal.proposedPlan, null, 2)}
+                </pre>
+              </details>
+              <details className="border-t border-border/70 pt-2">
+                <summary className="cursor-pointer font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                  View current roadmap
+                </summary>
+                <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words text-[10px]">
+                  {JSON.stringify(activePlanProposal.basePlan, null, 2)}
+                </pre>
+              </details>
+            </div>
+            <div className="mt-3 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                disabled={applyProposalMut.isPending}
+                onClick={() => applyProposalMut.mutate(activePlanProposal)}
+                className="rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-50"
+              >
+                {applyProposalMut.isPending ? "Applying…" : "Apply proposal"}
+              </button>
+              <button
+                type="button"
+                disabled={applyProposalMut.isPending}
+                onClick={() => {
+                  syncProposal(null);
+                  setTimeout(() => inputRef.current?.focus(), 0);
+                }}
+                className="rounded-lg border border-border px-3 py-2 text-xs font-medium hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+              >
+                Discard
+              </button>
+            </div>
+          </section>
+        )}
+
         {isBusy && (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Sparkles className="h-3.5 w-3.5 text-primary animate-pulse" />
@@ -764,28 +980,16 @@ const send = useServerFn(sendChatMessage);
 <button className="ml-3 underline" disabled={status.isFetching} onClick={async()=>{await status.refetch();setOutage(false)}}>Check again</button>
 </section>}
 <div hidden={!available} className="border-t border-border/60 p-3 space-y-2">
-        <div className="flex flex-wrap gap-1.5">
-          {MODE_OPTIONS.map((opt) => {
-            const active = mode === opt.id;
-            const Icon = opt.icon;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setMode(active ? "default" : opt.id)}
-                title={opt.hint}
-                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
-                  active
-                    ? "border-primary/60 bg-primary/15 text-primary"
-                    : "border-border bg-surface/40 text-muted-foreground hover:text-foreground hover:border-primary/40"
-                }`}
-              >
-                <Icon className="h-3 w-3" />
-                {opt.label}
-              </button>
-            );
-          })}
+        <div className="flex items-center gap-2">
+          <ModeMenu open={modeOpen} onOpenChange={showModes}>
+          <ModeTrigger disabled={hasPendingPlanProposal} className="flex flex-1 items-center justify-between gap-2 rounded-xl border bg-surface px-3 py-2 text-sm hover:border-teal-300" aria-label={"Tutor mode · "+(MODE_OPTIONS.find(o=>o.id===mode)?.label??"Ask Atlas")}>{MODE_OPTIONS.find(o=>o.id===mode)?.label??"Ask Atlas"} <span aria-hidden>⌃</span></ModeTrigger>
+          <ModePanel container={inputRef.current?.closest("dialog")} onEscapeKeyDown={event=>{event.preventDefault();showModes(false)}} side="top" align="start" onCloseAutoFocus={e=>{e.preventDefault();inputRef.current?.focus()}} className="w-[min(24rem,92vw)] max-h-[55dvh] overflow-auto rounded-2xl bg-slate-950 p-2">
+          <button type="button" className="w-full rounded-lg p-2 text-left text-sm text-teal-200 hover:bg-white/10" onClick={()=>{setMode("default");showModes(false)}}>Ask Atlas · Standard chat</button>
+          {MODE_OPTIONS.map(o=><button key={o.id} type="button" aria-pressed={mode===o.id} className="flex w-full items-start gap-3 rounded-xl p-2.5 text-left hover:bg-white/10 aria-pressed:bg-teal-300/15" onClick={()=>{setMode(o.id);showModes(false)}}><o.icon className="mt-1 size-4 shrink-0 text-teal-300"/><span><b className="block text-sm">{o.label}</b><span className="block text-xs text-slate-300">{o.hint}</span></span></button>)}
+          </ModePanel></ModeMenu>
+          <button type="button" aria-pressed={mode==="quiz"} disabled={hasPendingPlanProposal} onClick={()=>{setMode(mode==="quiz"?"default":"quiz");inputRef.current?.focus()}} className="rounded-lg border border-teal-300/30 px-3 py-1.5 text-sm text-teal-200 aria-pressed:bg-teal-400/20">Quiz</button>
         </div>
+        {mode!=="default"&&<div className="flex items-start gap-2 text-xs text-teal-100"><span className="flex-1">{MODE_OPTIONS.find(o=>o.id===mode)?.hint}</span><button type="button" className="underline" onClick={()=>setMode("default")}>Exit mode</button></div>}
         <div className="relative">
           <textarea
             ref={inputRef} aria-label="Message Atlas"
@@ -797,7 +1001,7 @@ const send = useServerFn(sendChatMessage);
                 handleSend();
               }
             }}
-            disabled={isBusy}
+            disabled={isBusy || hasPendingPlanProposal}
             placeholder={
               mode === "default"
                 ? "Ask Atlas anything..."
@@ -808,7 +1012,7 @@ const send = useServerFn(sendChatMessage);
           />
           <button
             aria-label="Send message" onClick={() => handleSend()}
-            disabled={!input.trim() || isBusy}
+            disabled={!input.trim() || isBusy || hasPendingPlanProposal}
             className="absolute bottom-2.5 right-2.5 grid h-8 w-8 place-items-center rounded-lg bg-gradient-primary text-primary-foreground disabled:opacity-40 transition"
           >
             {isBusy ? (

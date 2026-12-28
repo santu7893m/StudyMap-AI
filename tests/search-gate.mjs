@@ -1,0 +1,16 @@
+import { SearchGate } from "../src/lib/search-gate.ts";
+import assert from "node:assert/strict";
+const gate = new SearchGate();
+gate.pause();
+let n = 0;
+const work = gate.wait().then(() => n++);
+await Promise.resolve();
+assert.equal(n, 0);
+gate.resume();
+await work;
+assert.equal(n, 1);
+gate.pause();
+const pending = gate.wait();
+gate.close();
+await assert.rejects(pending, /stopped/);
+await assert.rejects(gate.wait(), /stopped/);

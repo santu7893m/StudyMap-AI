@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { Link } from "@tanstack/react-router";
 import { Lightbulb, ArrowRight, AlertCircle, BookOpen } from "lucide-react";
 
-type Roadmap = { id: string; title: string; mode: string; progress: unknown };
+type Roadmap = { id: string; title: string; mode: string; progress: unknown; plan?: unknown };
 
 type Rec = {
   kind: "weak" | "revise" | "start";
@@ -18,34 +18,15 @@ function recsFor(roadmaps: Roadmap[]): Rec[] {
       string,
       boolean
     >;
-    const keys = Object.keys(p);
-    const done = Object.values(p).filter(Boolean).length;
-    const total = keys.length;
-    if (total === 0) {
-      out.push({
-        kind: "start",
-        title: r.title,
-        subtitle: "Hasn't started — kick off your first topic",
-        roadmapId: r.id,
-      });
-      continue;
-    }
-    const pct = done / total;
-    if (pct > 0 && pct < 0.3) {
-      out.push({
-        kind: "weak",
-        title: r.title,
-        subtitle: `Low progress (${Math.round(pct * 100)}%). Pick up one topic today.`,
-        roadmapId: r.id,
-      });
-    } else if (pct >= 0.3 && pct < 0.95) {
-      out.push({
-        kind: "revise",
-        title: r.title,
-        subtitle: `${Math.round(pct * 100)}% done. Revise an early topic to lock it in.`,
-        roadmapId: r.id,
-      });
-    }
+    const plan=r.plan as {phases?:{days?:{topics?:{title?:string}[]}[]}[],highPriorityTopics?:{topic?:string}[]}|null
+    const topics=plan?.phases?.flatMap((phase,i)=>phase.days?.flatMap((day,j)=>day.topics?.map((t,k)=>({key:[i,j,k].join("-"),title:t.title}))??[])??[])??[]
+    if(!topics.length)plan?.highPriorityTopics?.forEach((t,i)=>topics.push({key:"p-"+i,title:t.topic}))
+    const next=topics.find(t=>!p[t.key])
+    const done=topics.filter(t=>p[t.key]).length
+    out.push({kind:!topics.length||!next?"revise":done?"weak":"start",title:r.title,roadmapId:r.id,
+      subtitle:!topics.length?"Open your roadmap to review its study material.":next?
+        [done+" of "+topics.length+" complete",next.title||"Continue your next topic"].join(" · "):
+        "All topics complete · Test your recall of "+(topics[0].title||r.title)+"."})
   }
   return out.slice(0, 4);
 }
@@ -69,8 +50,8 @@ export function AIRecommendations({ roadmaps }: { roadmaps: Roadmap[] }) {
           <Lightbulb className="h-4 w-4 text-white" />
         </div>
         <div>
-          <h3 className="font-display text-lg font-bold">AI recommendations</h3>
-          <p className="text-[11px] text-muted-foreground">Smart picks based on your progress</p>
+          <h3 className="font-display text-lg font-bold">Atlas recommendations</h3>
+          <p className="text-[11px] text-muted-foreground">Based on your saved topic progress</p>
         </div>
       </div>
 
@@ -96,9 +77,9 @@ export function AIRecommendations({ roadmaps }: { roadmaps: Roadmap[] }) {
               <BookOpen className="h-3.5 w-3.5" />
             );
           const tint =
-            rec.kind === "weak" ? "#FF6B6B" : rec.kind === "revise" ? "#FFD93D" : "#5EEAD4";
+            rec.kind === "weak" ? "#5EEAD4" : rec.kind === "revise" ? "#FFD93D" : "#5EEAD4";
           const label =
-            rec.kind === "weak" ? "Weak area" : rec.kind === "revise" ? "Revise" : "Get started";
+            rec.kind === "weak" ? "Continue" : rec.kind === "revise" ? "Revise" : "Get started";
           return (
             <Link
               key={i}

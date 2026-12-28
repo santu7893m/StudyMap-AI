@@ -1,7 +1,7 @@
 import {selectAccount} from "./discovery.ts"
 export const providers = {
  cerebras: {label:"Cerebras",url:"https://cloud.cerebras.ai/",model:"gpt-oss-120b"},
- nvidia: {recommended:true,label:"NVIDIA",url:"https://build.nvidia.com/meta/llama-3_3-70b-instruct",model:"meta/llama-3.3-70b-instruct"},
+ nvidia: {recommended:true,label:"NVIDIA",url:"https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b",model:"nvidia/nemotron-3.5-lightning-30b-a3b"},
  groq: {label:"Groq", url:"https://console.groq.com/keys",model:"openai/gpt-oss-120b"},
  gemini: {label:"Google Gemini",url:"https://aistudio.google.com/apikey",model:"gemini-3.1-flash-lite"},
  openrouter: {label:"OpenRouter",url:"https://openrouter.ai/settings/keys",model:"openrouter/free"},
@@ -16,7 +16,17 @@ export function parsePersonal(provider:string|null,key:string|null){
 export function connectionHeaders(provider:Provider,key:string){
  return {"x-study-provider":provider,"x-study-key":key}
 }
-type Connection={provider:Provider,token:string}
+type Connection={provider:Provider,token:string,partner?:{provider:Provider,token:string}}
+export function partnerProvider(){return active?.partner?.provider}
+export function setPartner(partner?:Connection){
+ if(!active||partner&&[active.provider,partner.provider].sort().join(",")!=="gemini,nvidia")throw Error("Select Gemini and NVIDIA")
+ connect({provider:active.provider,token:active.token,partner},isSaved())
+}
+export function tutorHeaders(text:string,mode:string){
+ const headers=aiHeaders(mode==="quiz"?"quiz":"atlas")
+ if(active?.partner&&mode==="default"&&text.length<=180)headers["x-study-partner"]=active.partner.token
+ return headers
+}
 let active:Connection|null=null
 let owner:string|undefined
 const listeners=new Set<()=>void>()
@@ -43,7 +53,13 @@ export function connect(value:Connection|null,remember=false){
 }
 export function currentProvider(){return active?.provider}
 export function isSaved(){return !!active&&load()?.token===active.token}
-export function aiHeaders():Record<string,string>{return active?{"x-study-provider":active.provider,"x-study-sealed":active.token}:{}}
+const pref=(task:string)=>storageName()+":"+active?.provider+":"+task
+export function modelFor(task:string){try{return active&&task?localStorage.getItem(pref(task))||"":""}catch{return ""}}
+export function setModel(task:string,id:string){if(!active)throw Error("Connect first");localStorage.setItem(pref(task),id)}
+export function aiHeaders(task=""):Record<string,string>{
+ const model=modelFor(task)
+ return active?{"x-study-provider":active.provider,"x-study-sealed":active.token,...(model?{"x-study-model":model}:{})}:{}
+}
 if(typeof window!=="undefined"&&window.addEventListener)window.addEventListener("storage",event=>{
  if(event.key===storageName()||event.key===null){active=load();notify()}
 })

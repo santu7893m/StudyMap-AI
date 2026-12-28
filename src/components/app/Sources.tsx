@@ -2,6 +2,8 @@ import { useState, useSyncExternalStore } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import {
   engines,
+  enabled,
+  sourceIds,
   activateSource,
   webSource,
   subscribeSources,
@@ -35,9 +37,9 @@ export function Sources() {
       <DialogContent className="max-h-[90dvh] overflow-auto bg-slate-950">
         <DialogTitle>Find lessons across courses</DialogTitle>
         <DialogDescription>
-          Save multiple search keys and use one web service at a time. The last
-          one saved becomes active. Add YouTube Data API for priority video
-          searches. Your AI key is separate.
+          Enabled web services search together. Each receives your query and
+          uses its own quota. YouTube Data API gets priority for videos. Your AI
+          key is separate.
         </DialogDescription>
         <form
           className="space-y-4"
@@ -49,7 +51,10 @@ export function Sources() {
             setBusy(true);
             setMessage("");
             try {
-              const key = field.value.trim();
+              const cx = new FormData(e.currentTarget).get("cx");
+              const key =
+                field.value.trim() +
+                (source === "google" ? ":" + String(cx).trim() : "");
               field.value = "";
               const result = await test({
                 data: { source },
@@ -58,7 +63,9 @@ export function Sources() {
               if (result.token) {
                 saveSource(source, result.token);
                 field.value = "";
-                setMessage("Connected. Lessons will update automatically.");
+                setMessage(
+                  "Connected. Choose Search or Replace on a lesson to use this key.",
+                );
               } else setMessage(result.error || "Check your key.");
             } catch {
               setMessage(
@@ -83,28 +90,26 @@ export function Sources() {
               <option key={id} value={id}>
                 {p.name}
                 {state.includes(id)
-                  ? id === webSource(state) || id === "youtube"
+                  ? enabled(state, id as Source)
                     ? " · Active"
                     : " · Saved"
                   : ""}
               </option>
             ))}
           </select>
-          {state.includes(source) &&
-            source !== "youtube" &&
-            source !== webSource(state) && (
-              <button
-                type="button"
-                disabled={busy}
-                className="text-teal-300 underline"
-                onClick={() => {
-                  activateSource(source);
-                  setMessage("Active for web searches.");
-                }}
-              >
-                Use saved {provider.name} key
-              </button>
-            )}
+          {state.includes(source) && source !== "youtube" && (
+            <button
+              type="button"
+              disabled={busy}
+              className="text-teal-300 underline"
+              onClick={() => {
+                activateSource(source, !enabled(state, source));
+                setMessage("Search settings updated.");
+              }}
+            >
+              {enabled(state, source) ? "Pause" : "Enable"} {provider.name}
+            </button>
+          )}
           <a
             className="block text-teal-300 underline"
             href={provider.url}
@@ -118,6 +123,28 @@ export function Sources() {
               Enable YouTube Data API v3 for your Google project first.
             </p>
           )}
+          {source === "google" && (
+            <label className="block text-sm">
+              Search Engine ID (cx) · Required with the API key
+              <input
+                name="cx" placeholder="Paste the ID only, not the embed code"
+                required
+                maxLength={100}
+                className="mt-2 w-full rounded-xl border border-slate-600 bg-slate-900 p-3"
+              />
+              Existing Custom Search JSON API customers only. Find your ID in
+              the{" "}
+              <a
+                className="text-teal-300 underline"
+                href="https://programmablesearchengine.google.com/controlpanel/all"
+                target="_blank"
+                rel="noreferrer"
+              >
+                control panel
+              </a>
+              .
+            </label>
+          )}
           <label className="block text-sm">
             Search API key
             <input
@@ -130,10 +157,10 @@ export function Sources() {
             />
           </label>
           <p className="text-sm text-slate-300">
-            Testing and searches use your quota and may cost money. Search sends
-            course and topic names as lessons appear, plus the subject for
-            textbook lookup. Your encrypted key is saved for this account on
-            this browser.
+            Generation, testing, retries and replacements may use your provider
+            quota and cost money. Opening a roadmap does not use your key.
+            Searches send course and topic names. Your encrypted key is saved
+            for this account on this browser.
           </p>
           <button
             disabled={busy}
@@ -171,10 +198,13 @@ export function ResourceSetup() {
         <h3 className="font-semibold">Learning resources</h3>
         <p className="mt-1 text-sm leading-6 text-slate-300">
           {web
-            ? engines[web].name +
-              " searches for readings, open textbooks and videos."
+            ? sourceIds
+                .filter((id) => id !== "youtube" && enabled(state, id))
+                .map((id) => engines[id].name)
+                .join(", ") +
+              " will search during generation and manual retries. Opening a roadmap does not use your search quota."
             : "Free lookup uses course and topic names to find MIT Learn videos, Wikipedia readings and open textbooks. Add a search key for wider coverage."}{" "}
-          {video ? "YouTube is connected for video search." : ""}
+          {video ? "Generation can use your YouTube search quota." : ""}
         </p>
         {!web && (
           <p className="mt-1 text-sm text-teal-200">

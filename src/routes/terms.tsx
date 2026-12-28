@@ -16,9 +16,9 @@ export const Route = createFileRoute("/terms")({
         property: "og:description",
         content: "Terms that govern your use of StudyMap AI.",
       },
-      { property: "og:url", content: "https://example.org/terms" },
+      { property: "og:url", content: (import.meta.env.VITE_SITE_URL || "http://localhost:5173") + "/terms" },
     ],
-    links: [{ rel: "canonical", href: "https://example.org/terms" }],
+    links: [{ rel: "canonical", href: (import.meta.env.VITE_SITE_URL || "http://localhost:5173") + "/terms" }],
   }),
   component: TermsOfService,
 });

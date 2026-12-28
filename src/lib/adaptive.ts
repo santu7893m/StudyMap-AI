@@ -53,8 +53,10 @@ export function adapt(phases:Unit[],progress:Record<string,boolean>,reviews:Revi
    if(tasks.length)sessions.push({date,tasks})
    date=offset(date,1)
  }
- remaining=lessons.reduce((n,t)=>n+t.minutes,0)
- return {missed,sessions,remaining}
+ const remainingLessons=lessons.reduce((n,t)=>n+t.minutes,0)
+ const remainingReviews=revision.reduce((n,t)=>n+t.minutes,0)
+ remaining=remainingLessons+remainingReviews
+ return {missed,sessions,remaining,remainingLessons,remainingReviews}
 }
 
 export function report(rows:{started_at:string;duration_seconds:number;kind?:string}[],today:string){
@@ -69,4 +71,40 @@ export function report(rows:{started_at:string;duration_seconds:number;kind?:str
   else{seconds+=row.duration_seconds;days.add(day)}
  }
  return {days:days.size,minutes:Math.round(seconds/60),previous:Math.round(previous/60)}
+}
+
+export type MasteryAttempt = {
+  roadmap_id: string
+  score_percent: number
+  attempted_at: string
+}
+
+export function masteryEvidence(
+  attempts: MasteryAttempt[],
+  roadmapId: string,
+) {
+  const rows = attempts
+    .filter((row) => row.roadmap_id === roadmapId)
+    .sort((a, b) => b.attempted_at.localeCompare(a.attempted_at))
+  if (!rows.length) {
+    return {status:"No recorded evidence" as const,attempts:0,latest:null,average:null,trend:null}
+  }
+  const latest = rows[0].score_percent
+  const average = Math.round(
+    rows.reduce((total, row) => total + row.score_percent, 0) / rows.length,
+  )
+  const previous = rows[1]?.score_percent ?? null
+  const trend = previous === null ? null : latest - previous
+  return {
+    status:
+      latest >= 90
+        ? ("Mastered" as const)
+        : latest >= 70
+          ? ("Developing" as const)
+          : ("Needs practice" as const),
+    attempts: rows.length,
+    latest,
+    average,
+    trend,
+  }
 }

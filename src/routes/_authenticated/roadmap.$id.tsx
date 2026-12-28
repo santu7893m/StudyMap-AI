@@ -1,9 +1,13 @@
+import {PlanEditor} from "@/components/app/PlanEditor"
+import {PermanentStorage} from "@/components/app/Readings";
+import {RepairLinks} from "@/components/app/RepairLinks"
 import {PlanOverview} from "@/components/app/PlanOverview"
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { getRoadmap, updateProgress } from "@/lib/roadmaps.functions";
+import { resizedAtlasWidth } from "@/lib/atlas-layout";
 import { invalidateStudyData } from "@/lib/study-queries";
 import { RoadmapTimeline, type Plan } from "@/components/app/RoadmapTimeline";
 import { progressStats } from "@/components/app/roadmap-progress";
@@ -75,9 +79,18 @@ const closeChat=()=>{setChatOpen(false);requestAnimationFrame(()=>launcher.curre
   }, [atlasWidth]);
 
   useEffect(() => {
+    const clampWidth = () => {
+      const maxWidth = Math.max(360, Math.round(window.innerWidth * 0.7));
+      setAtlasWidth((width) => Math.min(width, maxWidth));
+    };
+    window.addEventListener("resize", clampWidth);
+    return () => window.removeEventListener("resize", clampWidth);
+  }, []);
+
+  useEffect(() => {
     if (!atlasFull) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") exitFull();
+      if (e.key === "Escape" && !e.defaultPrevented) exitFull();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -107,6 +120,7 @@ const closeChat=()=>{setChatOpen(false);requestAnimationFrame(()=>launcher.curre
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["roadmap", id],
+    gcTime: 30 * 60_000,
     queryFn: () => fetch({ data: { id } }),
   });
 
@@ -178,7 +192,7 @@ const closeChat=()=>{setChatOpen(false);requestAnimationFrame(()=>launcher.curre
   if (isLoading)
     return (
       <div className="min-h-screen grid place-items-center">
-        <Loader2 className="h-7 w-7 animate-spin text-primary" />
+        <div role="status" className="flex items-center gap-3"><Loader2 className="h-6 w-6 animate-spin text-primary" />Opening saved roadmap…</div>
       </div>
     );
   if (error || !data)
@@ -338,20 +352,17 @@ const closeChat=()=>{setChatOpen(false);requestAnimationFrame(()=>launcher.curre
             >
               <Share2 className="h-3.5 w-3.5" /> Share
             </button>
-            <Link
-              to={roadmap.mode === "exam" ? "/exam" : "/skill"}
-              className="hidden md:inline-flex text-xs font-medium hover:underline"
-              style={{ color: "var(--rr-ink-mute)" }}
-            >
-              Edit Plan
-            </Link>
+            <PlanEditor roadmap={roadmap}/>
           </div>
         </div>
       </header>
 
       {/* Layout: content + chat */}
       <div className="mx-auto flex max-w-[1600px] gap-6 px-4 py-5 flex-col lg:flex-row">
-        <main ref={contentRef} className="min-w-0 flex-1">
+        <main id="main-content" tabIndex={-1} ref={contentRef} className="min-w-0 flex-1">
+          <PermanentStorage.Provider value={data?.storageReady !== false}>
+          {data?.storageReady && <RepairLinks key={roadmap.id} id={roadmap.id} plan={planRaw} course={deriveCourseContext(roadmap)} language={String((roadmap.input as any)?.resourceLanguage||"English")}/>}
+          {data?.storageReady === false && <p role="status" className="mb-4 text-sm text-muted-foreground">Permanent document storage is pending setup. Download PDFs to keep them. Generating a document again may use API credits.</p>}
           {isSurvival ? (
             <SurvivalGuide
               plan={survivalPlan}
@@ -372,15 +383,29 @@ const closeChat=()=>{setChatOpen(false);requestAnimationFrame(()=>launcher.curre
               />
             </>
           )}
-        </main>
+        </PermanentStorage.Provider></main>
 
 
         {/* Drag handle (desktop, when not fullscreen) */}
         {!atlasFull && (
           <div
             onMouseDown={startDrag}
-            className="hidden lg:block w-1.5 shrink-0 cursor-col-resize rounded-full bg-border/40 hover:bg-primary/50 active:bg-primary transition-colors self-stretch sticky top-[73px] h-[calc(100vh-89px)]"
-            aria-label="Resize Atlas"
+            onKeyDown={(event) => {
+              const nextWidth = resizedAtlasWidth(event.key, atlasWidth, window.innerWidth);
+              if (nextWidth === null) return;
+              event.preventDefault();
+              setAtlasWidth(nextWidth);
+            }}
+            className="hidden lg:block w-1.5 shrink-0 cursor-col-resize rounded-full bg-border/40 hover:bg-primary/50 active:bg-primary transition-colors self-stretch sticky top-[73px] h-[calc(100vh-89px)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            role="separator"
+            aria-label="Resize Atlas panel"
+            aria-orientation="vertical"
+            aria-controls="atlas-dock"
+            aria-valuemin={360}
+            aria-valuemax={Math.max(360, Math.round((typeof window === "undefined" ? 1600 : window.innerWidth) * 0.7))}
+            aria-valuenow={atlasWidth}
+            aria-valuetext={`${atlasWidth} pixels`}
+            tabIndex={0}
             title="Drag to resize Atlas"
           />
         )}
@@ -388,6 +413,7 @@ const closeChat=()=>{setChatOpen(false);requestAnimationFrame(()=>launcher.curre
         {/* Desktop chat (docked) */}
         {!atlasFull && (
           <aside ref={dock}
+            id="atlas-dock"
             className="hidden lg:block shrink-0 sticky top-[73px] h-[calc(100vh-89px)] glass rounded-2xl overflow-hidden"
             style={{ width: atlasWidth }}
           >

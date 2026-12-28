@@ -1,3 +1,4 @@
+import {AddReview} from "./Reviews"
 import {TopicReading, ChapterReading} from "./Readings";
 import { useMemo, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -313,8 +314,23 @@ function PriorityResources({
   roadmapId?: string | null;
   topicId?: string | null;
 }) {
-  const { state, retry } = useTopicResources(topic, courseContext, cached);
-  return <ResourceBlock state={state} retry={retry} roadmapId={roadmapId} topicId={topicId} />;
+  const { state, retry } = useTopicResources(
+    topic,
+    courseContext,
+    cached,
+    !!roadmapId,
+    roadmapId,
+    topicId,
+  );
+  const requestResources = () => {
+    if (
+      roadmapId &&
+      !window.confirm("Searching may use your connected search-provider quota. Continue?")
+    )
+      return;
+    retry();
+  };
+  return <ResourceBlock state={state} retry={requestResources} roadmapId={roadmapId} topicId={topicId} />;
 }
 
 function ResourceBlock({
@@ -836,6 +852,7 @@ export function SurvivalGuide({
                           >
                             {t.topic}
                           </h3>
+                          {roadmapId&&<AddReview roadmapId={roadmapId} title={t.topic} topicId={key}/>} 
                           <span
                             className={`text-[10px] uppercase tracking-wider rounded-full border px-2 py-0.5 font-semibold ${priorityPill(t.priority)}`}
                           >

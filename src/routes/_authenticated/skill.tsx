@@ -1,3 +1,9 @@
+import {useSearchPause} from "@/lib/use-search-pause"
+import {WeekOptions} from "@/components/app/TimelinePicker"
+import {checkpoint,clearCheckpoint} from "@/lib/checkpoints"
+import {toast as draftToast} from "sonner"
+import {fillResources,topics} from "@/lib/resource-ready"
+import {sourceHeaders} from "@/lib/discovery"
 import {ResourceSetup} from "@/components/app/Sources"
 import {useSyncExternalStore} from "react"
 import {ApiKey,RoadmapConnection} from "@/components/app/ApiKey"
@@ -85,10 +91,13 @@ function SkillForm() {
   const runAI = useServerFn(generateRoadmapAI);
   const runResources = useServerFn(prefetchRoadmapResourcesStaged);
   const qc=useQueryClient()
+const draft=useRef<Awaited<ReturnType<typeof runAI>>|null>(null)
+const {paused,toggleSearch,resumeSearch,beforeBatch}=useSearchPause()
+const [resourceStatus,setResourceStatus]=useState("")
 const attempt=useRef("")
 const lock=useRef(false)
 const provider=useSyncExternalStore(subscribe,currentProvider,()=>undefined)
-const submitPlan=(retry=false)=>{if(lock.current)return;if(!currentProvider()){setGenError(null);return;}lock.current=true;if(!retry||!attempt.current)attempt.current=crypto.randomUUID();mut.mutate()}
+const submitPlan=(retry=false)=>{if(lock.current)return;if(!currentProvider()){setGenError(null);return;}lock.current=true;if(!retry)draft.current=null;setResourceStatus("");if(!retry||!attempt.current)attempt.current=crypto.randomUUID();mut.mutate()}
 const runSave = useServerFn(saveRoadmapStaged);
   const [genProgress, setGenProgress] = useState<number | undefined>(undefined);
   const [genError, setGenError] = useState<string | null>(null);
@@ -190,23 +199,37 @@ const [advancedOpen, setAdvancedOpen] = useState(false);
       creepTo(GEN_SOFT_CEILINGS.ai);
 
       // Stage 1: AI generation — snap to real ceiling when it resolves.
-      const aiResult = await runAI({headers:aiHeaders(),
+      const aiResult = draft.current ?? await runAI({headers:aiHeaders("roadmap"),
         data: { mode: "skill", skill, level, goal: enrichedGoal, hoursPerDay: hours, weeks, preferredLanguage:preferredLanguage.trim()||"English", resourceLanguage:resourceLanguage.trim()||"English", syllabus: focusAreas || undefined, specialRequirements: constraints || undefined },
       })
       if("failure" in aiResult)throw new Error(aiResult.failure)
       if(!aiResult.plan||aiResult.plan.generation==="rules")throw new Error("No AI roadmap was returned. Go back and check your connection.")
       snapTo(GEN_STAGES.aiDone);
-      creepTo(GEN_SOFT_CEILINGS.resources);
 
-      // Stage 2: Resource pre-fetch.
-      const resourceResult = (await runResources({
-        data: {
-          plan: aiResult.plan as Record<string, unknown>,
-          courseContext: aiResult.courseContext,
-          mode: aiResult.mode,
-          title: aiResult.title,
-        },
-      })) as { plan: Record<string, unknown>; title: string; mode: string };
+      draft.current=aiResult
+      const resourceResult=aiResult
+      let warned=false
+      const persist=async()=>{
+        try{await checkpoint(attempt.current,{result:aiResult,input:{ mode: "skill", skill, level, goal: enrichedGoal, hoursPerDay: hours, weeks, preferredLanguage:preferredLanguage.trim()||"English", resourceLanguage:resourceLanguage.trim()||"English", syllabus: focusAreas || undefined, specialRequirements: constraints || undefined }})}
+        catch{if(!warned)draftToast.warning("Cloud drafts unavailable. Keep this tab open.");warned=true}
+      }
+      await persist()
+      const coverage=await fillResources(aiResult.plan,async batch=>{
+        await beforeBatch()
+        const response=await runResources({headers:sourceHeaders(),data:{
+          plan:{phases:[{days:[{topics:batch.map(t=>({...t,title:t.title||t.topic}))}]}]},
+          courseContext:aiResult.courseContext,mode:aiResult.mode,title:aiResult.title,
+          language:resourceLanguage.trim()||"English"
+        }})
+        return topics(response.plan)
+      },(done,total)=>{
+        setResourceStatus(done+" of "+total+" learning topics have topic-specific resources")
+        snapTo(65+Math.floor(22*done/Math.max(total,1)))
+      },aiResult.courseContext,persist)
+      await beforeBatch()
+      setResourceStatus(coverage.covered<coverage.total
+        ? `${coverage.covered} of ${coverage.total} learning topics have topic-specific resources; broader links are saved as course overviews.`
+        : "")
       snapTo(GEN_STAGES.resourcesDone);
       creepTo(GEN_SOFT_CEILINGS.save);
 
@@ -230,6 +253,7 @@ const [advancedOpen, setAdvancedOpen] = useState(false);
           } as Record<string, unknown>,
         },
       });
+      if(saveResult.id)await clearCheckpoint(attempt.current).catch(()=>draftToast.warning("Saved, but draft cleanup is pending."))
       snapTo(GEN_STAGES.saved);
       return saveResult;
     },
@@ -247,7 +271,7 @@ const [advancedOpen, setAdvancedOpen] = useState(false);
 if(result.examWarning)window.alert("Your roadmap was saved, but the exam could not be tracked. Add it from Progress → Upcoming exams.")
 await navigate({to:"/roadmap/$id",params:{id}})
     },
-    onError: (e) => {lock.current=false;
+    onError: (e) => {lock.current=false;resumeSearch();
 
       stopCreep();
       setGenProgress(undefined);
@@ -258,7 +282,8 @@ await navigate({to:"/roadmap/$id",params:{id}})
   if (mut.isPending || genError) {
     return (
       <LoadingScreen
-        progress={genProgress}
+        progress={genProgress ?? 0} resourceStatus={resourceStatus}
+        paused={paused} toggleSearch={mut.isPending&&(genProgress??0)>=GEN_STAGES.aiDone&&(genProgress??0)<GEN_STAGES.resourcesDone?toggleSearch:undefined}
         error={
           genError
             ? {
@@ -490,9 +515,10 @@ await navigate({to:"/roadmap/$id",params:{id}})
                   min={1}
                   max={104}
                   value={weeks}
-                  onChange={(e) => setWeeks(parseInt(e.target.value || "1"))}
+                  onChange={(e) => setWeeks(Math.min(104,Math.max(1,Math.trunc(Number(e.target.value)||1))))}
                   className={inputCls}
                 />
+                <WeekOptions weeks={weeks} change={setWeeks}/>
               </Field>
             </div>
           </Section>

@@ -441,6 +441,53 @@ export type Database = {
         }
         Relationships: []
       }
+      quiz_attempts: {
+        Row: {
+          answers: Json
+          attempted_at: string
+          correct_count: number
+          id: string
+          question_count: number
+          questions: Json
+          quiz_title: string
+          roadmap_id: string
+          score_percent: number
+          user_id: string
+        }
+        Insert: {
+          answers: Json
+          attempted_at?: string
+          correct_count: number
+          id?: string
+          question_count: number
+          questions: Json
+          quiz_title: string
+          roadmap_id: string
+          score_percent: number
+          user_id: string
+        }
+        Update: {
+          answers?: Json
+          attempted_at?: string
+          correct_count?: number
+          id?: string
+          question_count?: number
+          questions?: Json
+          quiz_title?: string
+          roadmap_id?: string
+          score_percent?: number
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "quiz_attempts_roadmap_owner_fkey"
+            columns: ["roadmap_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "roadmaps"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
       review_items: {
         Row: {
           created_at: string
@@ -493,6 +540,153 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      generation_jobs: {
+        Row: {
+          attempt_count: number
+          completed_at: string | null
+          created_at: string
+          error_category: string | null
+          generation_type: string
+          id: string
+          input_tokens: number | null
+          model: string | null
+          output_tokens: number | null
+          provider: string | null
+          roadmap_id: string
+          status: string
+          topic_id: string
+          user_id: string
+        }
+        Insert: {
+          attempt_count?: number
+          completed_at?: string | null
+          created_at?: string
+          error_category?: string | null
+          generation_type: string
+          id?: string
+          input_tokens?: number | null
+          model?: string | null
+          output_tokens?: number | null
+          provider?: string | null
+          roadmap_id: string
+          status?: string
+          topic_id: string
+          user_id: string
+        }
+        Update: {
+          attempt_count?: number
+          completed_at?: string | null
+          created_at?: string
+          error_category?: string | null
+          generation_type?: string
+          id?: string
+          input_tokens?: number | null
+          model?: string | null
+          output_tokens?: number | null
+          provider?: string | null
+          roadmap_id?: string
+          status?: string
+          topic_id?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      roadmap_documents: {
+        Row: {
+          content_version: number
+          created_at: string
+          document_content: string
+          generation_status: string
+          id: string
+          language: string
+          pdf_storage_path: string | null
+          roadmap_id: string
+          title: string
+          topic_id: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          content_version?: number
+          created_at?: string
+          document_content: string
+          generation_status?: string
+          id?: string
+          language?: string
+          pdf_storage_path?: string | null
+          roadmap_id: string
+          title: string
+          topic_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          content_version?: number
+          created_at?: string
+          document_content?: string
+          generation_status?: string
+          id?: string
+          language?: string
+          pdf_storage_path?: string | null
+          roadmap_id?: string
+          title?: string
+          topic_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      roadmap_resources: {
+        Row: {
+          created_at: string
+          description: string | null
+          duration: string | null
+          id: string
+          language: string | null
+          roadmap_id: string
+          resource_type: string
+          source: string | null
+          title: string
+          topic_id: string
+          url: string
+          user_id: string
+          verification_status: string
+          verified_at: string | null
+        }
+        Insert: {
+          created_at?: string
+          description?: string | null
+          duration?: string | null
+          id?: string
+          language?: string | null
+          roadmap_id: string
+          resource_type: string
+          source?: string | null
+          title: string
+          topic_id: string
+          url: string
+          user_id: string
+          verification_status?: string
+          verified_at?: string | null
+        }
+        Update: {
+          created_at?: string
+          description?: string | null
+          duration?: string | null
+          id?: string
+          language?: string | null
+          roadmap_id?: string
+          resource_type?: string
+          source?: string | null
+          title?: string
+          topic_id?: string
+          url?: string
+          user_id?: string
+          verification_status?: string
+          verified_at?: string | null
+        }
+        Relationships: []
       }
       roadmaps: {
         Row: {
@@ -717,6 +911,15 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      claim_roadmap_generation_job: {
+        Args: {
+          p_generation_type: string
+          p_roadmap_id: string
+          p_topic_id: string
+          p_user_id: string
+        }
+        Returns: boolean
+      }
       award_xp: {
         Args: {
           _amount: number

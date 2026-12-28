@@ -9,6 +9,7 @@ import {
   Scripts,
 } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
+import { MotionConfig } from "framer-motion";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -100,12 +101,12 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       {
         property: "og:image",
         content:
-          "https://example.org/study-1200.png",
+          (import.meta.env.VITE_SITE_URL || "http://localhost:5173") + "/study-1200.png",
       },
       {
         name: "twitter:image",
         content:
-          "https://example.org/study-1200.png",
+          (import.meta.env.VITE_SITE_URL || "http://localhost:5173") + "/study-1200.png",
       },
     ],
     links: [
@@ -157,9 +158,12 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <DeviceServices/>
-      <Outlet />
-      <Toaster richColors theme="dark" position="top-right" />
+      <MotionConfig reducedMotion="user">
+        <a className="skip-link" href="#main-content">Skip to main content</a>
+        <DeviceServices />
+        <Outlet />
+        <Toaster richColors theme="dark" position="top-right" />
+      </MotionConfig>
     </QueryClientProvider>
   );
 }

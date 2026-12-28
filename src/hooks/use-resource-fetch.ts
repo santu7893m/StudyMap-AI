@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { fetchTopicResources, fetchTextbookResource } from "@/lib/resources.functions";
 import { isPaidOrUpsellHost, type DocsResource, type YoutubeResource } from "@/lib/url-validation";
+import { readingUrl } from "@/lib/resource-ready";
 
 /** Strip any prefetched pick that points at a paid / upsell host. Old
  *  roadmaps generated before the Resource Curation Directive landed may have
@@ -9,8 +10,9 @@ import { isPaidOrUpsellHost, type DocsResource, type YoutubeResource } from "@/l
  *  to a fresh live/cached fetch (which now enforces strict free verification). */
 function sanitizeDocs(d: DocsResource | null | undefined): DocsResource | null {
   if (!d?.url) return null;
-  if (isPaidOrUpsellHost(d.url)) return null;
-  return d;
+  const url = readingUrl(d.url);
+  if (!url || isPaidOrUpsellHost(url)) return null;
+  return { ...d, url };
 }
 
 export type FallbackLinks = { youtubeSearchUrl: string; googleSearchUrl: string };
@@ -66,12 +68,13 @@ function release() {
 const topicCache = new Map<string, Promise<TopicResources>>();
 const textbookCache = new Map<string, Promise<TextbookResources>>();
 
-const NOOP = () => {};
-
 export function useTopicResources(
   topic: string,
   courseContext: string,
   cached?: TopicResources | null,
+  deferUntilRequested = false,
+  roadmapId?: string | null,
+  topicId?: string | null,
 ) {
   const callFn = useServerFn(fetchTopicResources);
   // If the plan itself carries resources (frozen at generation time), we treat
@@ -83,7 +86,7 @@ export function useTopicResources(
   const sanitizedDocs = sanitizeDocs(cached?.docs ?? null);
   const sanitizedYoutube = cached?.youtube ?? null;
   const hasAnyClean = !!sanitizedDocs || !!sanitizedYoutube;
-  const isPrefetched = !!cached && cached.prefetched === true && hasAnyClean;
+  const isPrefetched = !!cached && cached.prefetched === true;
   const hasCached = isPrefetched || (!!cached && hasAnyClean);
   const [state, setState] = useState<FetchState<TopicResources>>(
     hasCached
@@ -96,12 +99,13 @@ export function useTopicResources(
             source: "cache",
           },
         }
-      : { status: "idle" },
+      : deferUntilRequested
+        ? { status: "success", data: { youtube: null, docs: null } }
+        : { status: "idle" },
   );
   const reqIdRef = useRef(0);
 
   const run = (force = false) => {
-    if (isPrefetched) return; // never hit providers for a prefetched roadmap
     if (!topic || !courseContext) return;
     const key = `${topic.toLowerCase()}::${courseContext.toLowerCase()}`;
     const myId = ++reqIdRef.current;
@@ -110,7 +114,15 @@ export function useTopicResources(
     const exec = async () => {
       await acquire();
       try {
-        const res = await callFn({ data: { topic, courseContext } });
+        const res = await callFn({
+          data: {
+            topic,
+            courseContext,
+            force,
+            roadmapId: roadmapId ?? undefined,
+            topicId: topicId ?? undefined,
+          },
+        });
         return res as TopicResources;
       } finally {
         release();
@@ -152,16 +164,25 @@ export function useTopicResources(
       });
       return;
     }
+    if (deferUntilRequested) {
+      setState({ status: "success", data: { youtube: null, docs: null } });
+      return;
+    }
     run(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [topic, courseContext, hasCached, isPrefetched]);
+  }, [topic, courseContext, hasCached, isPrefetched, deferUntilRequested]);
 
-  return { state, retry: isPrefetched ? NOOP : () => run(true), prefetched: isPrefetched };
+  return {
+    state,
+    retry: () => run(true),
+    prefetched: isPrefetched,
+  };
 }
 
 export function useTextbookResource(
   courseName: string | undefined,
   cached?: TextbookResources | DocsResource | null,
+  deferUntilRequested = false,
 ) {
   const callFn = useServerFn(fetchTextbookResource);
   // Support both shapes:
@@ -175,7 +196,7 @@ export function useTextbookResource(
         : null;
 
   const sanitizedTbDocs = sanitizeDocs(asWrapped?.docs ?? null);
-  const isPrefetched = !!asWrapped && asWrapped.prefetched === true && !!sanitizedTbDocs;
+  const isPrefetched = !!asWrapped && asWrapped.prefetched === true;
   const hasCached = isPrefetched || !!sanitizedTbDocs;
   const [state, setState] = useState<FetchState<TextbookResources>>(
     hasCached
@@ -187,7 +208,9 @@ export function useTextbookResource(
             source: "cache",
           },
         }
-      : { status: "idle" },
+      : deferUntilRequested
+        ? { status: "success", data: { docs: null } }
+        : { status: "idle" },
   );
 
   const reqIdRef = useRef(0);
@@ -202,7 +225,7 @@ export function useTextbookResource(
     const exec = async () => {
       await acquire();
       try {
-        const res = await callFn({ data: { courseName } });
+        const res = await callFn({ data: { courseName, force } });
         return res as TextbookResources;
       } finally {
         release();
@@ -243,9 +266,13 @@ export function useTextbookResource(
       });
       return;
     }
+    if (deferUntilRequested) {
+      setState({ status: "success", data: { docs: null } });
+      return;
+    }
     run(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [courseName, hasCached, isPrefetched]);
+  }, [courseName, hasCached, isPrefetched, deferUntilRequested]);
 
-  return { state, retry: isPrefetched ? NOOP : () => run(true), prefetched: isPrefetched };
+  return { state,   retry: () => run(true), prefetched: isPrefetched };
 }

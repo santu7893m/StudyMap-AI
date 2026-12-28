@@ -7,4 +7,4 @@ Disallow: /skill
 Disallow: /roadmap/
 Disallow: /learn/
 
-Sitemap: https://example.org/sitemap.xml
+

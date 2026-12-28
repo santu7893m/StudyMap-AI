@@ -1,3 +1,9 @@
+import {useSearchPause} from "@/lib/use-search-pause"
+import {ExamPicker} from "@/components/app/TimelinePicker"
+import {checkpoint,clearCheckpoint} from "@/lib/checkpoints"
+import {toast as draftToast} from "sonner"
+import {fillResources,topics} from "@/lib/resource-ready"
+import {sourceHeaders} from "@/lib/discovery"
 import {ResourceSetup} from "@/components/app/Sources"
 import {useSyncExternalStore} from "react"
 import {ApiKey,RoadmapConnection} from "@/components/app/ApiKey"
@@ -88,10 +94,13 @@ function ExamForm() {
   const runAI = useServerFn(generateRoadmapAI);
   const runResources = useServerFn(prefetchRoadmapResourcesStaged);
   const qc=useQueryClient()
+const draft=useRef<Awaited<ReturnType<typeof runAI>>|null>(null)
+const {paused,toggleSearch,resumeSearch,beforeBatch}=useSearchPause()
+const [resourceStatus,setResourceStatus]=useState("")
 const attempt=useRef("")
 const lock=useRef(false)
 const provider=useSyncExternalStore(subscribe,currentProvider,()=>undefined)
-const submitPlan=(retry=false)=>{if(lock.current)return;if(!currentProvider()){setGenError(null);return;}lock.current=true;if(!retry||!attempt.current)attempt.current=crypto.randomUUID();mut.mutate()}
+const submitPlan=(retry=false)=>{if(lock.current)return;if(!currentProvider()){setGenError(null);return;}lock.current=true;if(!retry)draft.current=null;setResourceStatus("");if(!retry||!attempt.current)attempt.current=crypto.randomUUID();mut.mutate()}
 const runSave = useServerFn(saveRoadmapStaged);
   const [genProgress, setGenProgress] = useState<number | undefined>(undefined);
   const [genError, setGenError] = useState<string | null>(null);
@@ -231,21 +240,49 @@ const [advancedOpen, setAdvancedOpen] = useState(false);
       };
 
       // Stage 1: AI generation — snap to real ceiling when it resolves.
-      const aiResult = await runAI({headers:aiHeaders(), data: examInput })
+      const requestPlan=async()=>{
+        const controller=new AbortController()
+        let timer:ReturnType<typeof setTimeout>|undefined
+        try{
+          return await Promise.race([
+            runAI({headers:aiHeaders("roadmap"),data:examInput,signal:controller.signal}),
+            new Promise<never>((_,reject)=>{timer=setTimeout(()=>{
+              reject(new Error("No response after 90 seconds. Your exam details are preserved. Retry or choose another model."))
+              controller.abort()
+            },90000)})
+          ])
+        }finally{clearTimeout(timer)}
+      }
+      const aiResult = draft.current ?? await requestPlan()
       if("failure" in aiResult)throw new Error(aiResult.failure)
       if(!aiResult.plan||aiResult.plan.generation==="rules")throw new Error("No AI roadmap was returned. Go back and check your connection.")
       snapTo(GEN_STAGES.aiDone);
-      creepTo(GEN_SOFT_CEILINGS.resources);
+      setResourceStatus("Preparing topic searches…")
 
-      // Stage 2: Resource pre-fetch.
-      const resourceResult = (await runResources({
-        data: {
-          plan: aiResult.plan,
-          courseContext: aiResult.courseContext,
-          mode: aiResult.mode,
-          title: aiResult.title,
-        },
-      })) as { plan: Record<string, unknown>; title: string; mode: string };
+      draft.current=aiResult
+      const resourceResult=aiResult
+      let warned=false
+      const persist=async()=>{
+        try{await checkpoint(attempt.current,{result:aiResult,input:{...examInput,examDate},trackDate:trackExam?examDate:undefined})}
+        catch{if(!warned)draftToast.warning("Cloud drafts unavailable. Keep this tab open.");warned=true}
+      }
+      await persist()
+      const coverage=await fillResources(aiResult.plan,async batch=>{
+        await beforeBatch()
+        const response=await runResources({headers:sourceHeaders(),data:{
+          plan:{phases:[{days:[{topics:batch.map(t=>({...t,title:t.title||t.topic}))}]}]},
+          courseContext:aiResult.courseContext,mode:aiResult.mode,title:aiResult.title,
+          language:resourceLanguage.trim()||"English"
+        }})
+        return topics(response.plan)
+      },(done,total)=>{
+        setResourceStatus(done+" of "+total+" learning topics have topic-specific resources")
+        snapTo(65+Math.floor(22*done/Math.max(total,1)))
+      },aiResult.courseContext,persist)
+      await beforeBatch()
+      setResourceStatus(coverage.covered<coverage.total
+        ? `${coverage.covered} of ${coverage.total} learning topics have topic-specific resources; broader links are saved as course overviews.`
+        : "")
       snapTo(GEN_STAGES.resourcesDone);
       creepTo(GEN_SOFT_CEILINGS.save);
 
@@ -258,6 +295,7 @@ const [advancedOpen, setAdvancedOpen] = useState(false);
           input: {...examInput,examDate} as Record<string, unknown>,
         },
       });
+      if(saveResult.id)await clearCheckpoint(attempt.current).catch(()=>draftToast.warning("Saved, but draft cleanup is pending."))
       snapTo(GEN_STAGES.saved);
       return saveResult;
     },
@@ -274,7 +312,7 @@ const [advancedOpen, setAdvancedOpen] = useState(false);
 if(result.examWarning)window.alert("Your roadmap was saved, but the exam could not be tracked. Add it from Progress → Upcoming exams.")
 await navigate({to:"/roadmap/$id",params:{id}})
     },
-    onError: (e) => {lock.current=false;
+    onError: (e) => {lock.current=false;resumeSearch();
 
       stopCreep();
       setGenProgress(undefined);
@@ -285,7 +323,9 @@ await navigate({to:"/roadmap/$id",params:{id}})
   if (mut.isPending || genError) {
     return (
       <LoadingScreen
-        progress={genProgress}
+        examWaiting={mut.isPending && (genProgress??0)<GEN_STAGES.aiDone}
+        progress={genProgress ?? 0} resourceStatus={resourceStatus}
+        paused={paused} toggleSearch={mut.isPending&&(genProgress??0)>=GEN_STAGES.aiDone&&(genProgress??0)<GEN_STAGES.resourcesDone?toggleSearch:undefined}
         error={
           genError
             ? {
@@ -464,6 +504,7 @@ await navigate({to:"/roadmap/$id",params:{id}})
             title="Your timeline"
             subtitle="How much runway do you have?"
           >
+            <div className="mb-5"><p className="mb-2 text-sm font-medium">Exam date</p><ExamPicker value={examDate} change={date=>setDays(daysUntil(date))}/></div>
             <div className="grid gap-5 md:grid-cols-2">
               <Field
                 label={
@@ -478,7 +519,7 @@ await navigate({to:"/roadmap/$id",params:{id}})
                   min={1}
                   max={365}
                   value={days}
-                  onChange={(e) => setDays(parseInt(e.target.value || "1"))}
+                  onChange={(e) => setDays(Math.max(1,Math.min(365,Math.trunc(Number(e.target.value)||1))))}
                   className={inputCls}
                 />
               </Field>
@@ -777,7 +818,7 @@ await navigate({to:"/roadmap/$id",params:{id}})
             </AnimatePresence>
           </div>
 
-          <RoadmapConnection/><label className="mt-4 flex items-center gap-3 text-sm"><input type="checkbox" checked={trackExam} onChange={e=>setTrackExam(e.target.checked)}/>Also track this exam under Upcoming exams</label><label className="flex flex-wrap items-center gap-2 text-sm mt-3">Exam date<input className="rounded border bg-background p-2" type="date" min={examDay(1)} max={examDay(365)} value={examDate} onChange={e=>{const n=daysUntil(e.target.value);if(n>=1&&n<=365)setDays(n)}}/></label>
+          <RoadmapConnection/><label className="mt-4 flex items-center gap-3 text-sm"><input type="checkbox" checked={trackExam} onChange={e=>setTrackExam(e.target.checked)}/>Also track this exam under Upcoming exams</label>
           <ResourceSetup/><div className="sticky bottom-4 z-10 mt-8">
             <div className="rounded-2xl border border-white/10 bg-[#0B0D17]/80 p-3 backdrop-blur-xl shadow-[0_20px_60px_-15px_rgba(0,0,0,0.6)]">
               <Button

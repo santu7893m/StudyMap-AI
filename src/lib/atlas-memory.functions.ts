@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { dbError } from "@/lib/db-errors";
 import { z } from "zod";
 
 export const listAtlasMemories = createServerFn({ method: "GET" })
@@ -12,7 +13,7 @@ export const listAtlasMemories = createServerFn({ method: "GET" })
       .order("importance", { ascending: false })
       .order("created_at", { ascending: false })
       .limit(100);
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "listAtlasMemories");
     return { memories: data ?? [] };
   });
 
@@ -27,7 +28,7 @@ export const deleteAtlasMemory = createServerFn({ method: "POST" })
       .delete()
       .eq("id", data.id)
       .eq("user_id", context.userId);
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "deleteAtlasMemory");
     return { ok: true };
   });
 
@@ -38,7 +39,7 @@ export const clearAllAtlasMemories = createServerFn({ method: "POST" })
       .from("atlas_memories")
       .delete()
       .eq("user_id", context.userId);
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "clearAllAtlasMemories");
     return { ok: true };
   });
 
@@ -65,6 +66,6 @@ export const addAtlasMemory = createServerFn({ method: "POST" })
       })
       .select("id, kind, content, importance, created_at")
       .single();
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "addAtlasMemory");
     return { memory: row };
   });

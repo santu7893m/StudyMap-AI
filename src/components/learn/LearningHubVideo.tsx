@@ -55,15 +55,19 @@ export type VideoMetrics = {
  */
 export function LearningHubVideo({
   url,
+  title,
   onMetrics,
   canAccrue,
 }: {
   url: string;
+  title: string;
   onMetrics: (m: VideoMetrics) => void;
   canAccrue: () => boolean;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<any>(null); // eslint-disable-line @typescript-eslint/no-explicit-any
+  const titleRef = useRef(title);
+  titleRef.current = title;
   const uniqueRef = useRef<Set<number>>(new Set());
   const lastTimeRef = useRef<number>(0);
   const durationRef = useRef<number>(0);
@@ -118,6 +122,8 @@ export function LearningHubVideo({
         events: {
           onReady: () => {
             try {
+              const iframe = playerRef.current?.getIframe?.();
+              if (iframe) iframe.title = titleRef.current;
               const d = playerRef.current?.getDuration?.() ?? 0;
               durationRef.current = d;
               setDuration(d);
@@ -231,10 +237,19 @@ export function LearningHubVideo({
             <RotateCcw className="inline h-3 w-3 -mt-0.5" /> {rewindCountRef.current}×
           </span>
         </div>
-        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface/60">
+        <div
+          className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface/60"
+          role="progressbar"
+          aria-label="Video watched"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.min(100, Math.round(percent))}
+          aria-valuetext={`${Math.min(100, Math.round(percent))}% watched`}
+        >
           <div
             className="h-full bg-gradient-to-r from-primary via-violet to-success transition-all"
             style={{ width: `${Math.min(100, percent)}%` }}
+            aria-hidden="true"
           />
         </div>
       </div>

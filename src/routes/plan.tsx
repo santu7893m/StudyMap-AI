@@ -1,3 +1,4 @@
+import {ExamPicker,WeekOptions} from "@/components/app/TimelinePicker"
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { BookOpen, GraduationCap } from "lucide-react";
@@ -162,19 +163,10 @@ function Planner() {
             </label>
             <div className="grid gap-4 sm:grid-cols-2">
               {exam ? (
-                <label>
-                  Exam date
-                  <input
-                    type="date"
-                    className={field}
-                    required
-                    value={draft.date}
-                    onChange={(e) => update({ date: e.target.value })}
-                  />
-                </label>
+                <div>Exam date<ExamPicker value={draft.date} change={date=>update({date})}/></div>
               ) : (
-                <label>
-                  Weeks to study
+                <div>
+                  <label>Weeks to study
                   <input
                     className={field}
                     type="number"
@@ -186,7 +178,7 @@ function Planner() {
                       update({ duration: Number(e.target.value) })
                     }
                   />
-                </label>
+                  </label><WeekOptions weeks={draft.duration} change={duration=>update({duration})}/></div>
               )}
               <label>
                 Hours per day

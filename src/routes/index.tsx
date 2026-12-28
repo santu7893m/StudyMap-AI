@@ -11,7 +11,7 @@ import {
 import { Logo } from "@/components/app/Logo";
 import { SamplePlan } from "@/components/landing/LandingSections";
 import { supabase } from "@/integrations/supabase/client";
-const HOME_URL = "https://example.org/";
+const HOME_URL = (import.meta.env.VITE_SITE_URL || "http://localhost:5173") + "/";
 const HOME_TITLE = "StudyMap AI — Daily Study Plans for Exams and Skills";
 const HOME_DESCRIPTION =
   "Build a daily study roadmap for any skill or exam. Schedule revision, practice weak topics, track progress and set study reminders.";
@@ -110,6 +110,7 @@ function Landing() {
             ))}
           </nav>
           <div className="flex items-center gap-2 sm:gap-5">
+            <a href="/demo.html" className="text-sm font-semibold text-teal-300">Try demo</a>
             <Link
               to="/auth"
               className="py-3 text-sm font-semibold hover:text-teal-300"

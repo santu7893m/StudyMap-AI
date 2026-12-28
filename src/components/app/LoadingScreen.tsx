@@ -1,3 +1,4 @@
+import {ResourceSetup} from "./Sources"
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, RefreshCw, ArrowLeft } from "lucide-react";
 
@@ -8,7 +9,7 @@ export type LoadingError = {
 };
 
 type Props = {
-  progress?: number;
+  paused?:boolean;toggleSearch?:()=>void;examWaiting?:boolean; progress?: number; resourceStatus?:string;
   onComplete?: () => void;
   /** When set, the screen shows a persistent failure state instead of progress. */
   error?: LoadingError | null;
@@ -61,7 +62,14 @@ const edgePath = (from: (typeof NODES)[number], to: (typeof NODES)[number]) => {
   return `M ${from.x} ${from.y} Q ${mx} ${my + curve} ${to.x} ${to.y}`;
 };
 
-export function LoadingScreen({ progress, onComplete, error }: Props) {
+export function LoadingScreen({ paused,toggleSearch,examWaiting, resourceStatus, progress, onComplete, error }: Props) {
+  const [seconds,setSeconds]=useState(0)
+  useEffect(()=>{
+    if(!examWaiting){setSeconds(0);return}
+    const start=Date.now()
+    const timer=setInterval(()=>setSeconds(Math.floor((Date.now()-start)/1000)),1000)
+    return ()=>clearInterval(timer)
+  },[examWaiting])
   const [internalPct, setInternalPct] = useState(0);
   const startRef = useRef(performance.now());
   const reducedMotion = usePrefersReducedMotion();
@@ -127,7 +135,7 @@ export function LoadingScreen({ progress, onComplete, error }: Props) {
   if (error) {
     return (
       <div
-        className="fixed inset-0 z-[100] grid place-items-center overflow-hidden px-6"
+        className="fixed inset-0 z-[100] grid place-items-center overflow-y-auto px-6"
         style={{
           background: "#07090E",
           color: "#F8FAFC",
@@ -144,11 +152,12 @@ export function LoadingScreen({ progress, onComplete, error }: Props) {
           >
             <AlertTriangle className="h-8 w-8" style={{ color: "#F87171" }} aria-hidden />
           </div>
-          <h2 className="mt-6 text-2xl font-bold">Roadmap generation failed</h2>
+          <h2 className="mt-6 text-2xl font-bold">{resourceStatus ? "Finish finding resources" : "Roadmap generation failed"}</h2>
           <p className="mt-3 text-sm leading-relaxed" style={{ color: "rgba(148,163,184,0.92)" }}>
             {error.message ||
               "Something went wrong while building your roadmap. Your inputs are safe — you can try again."}
           </p>
+          {resourceStatus && <ResourceSetup/>}
           <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
             {error.onRetry && (
               <button
@@ -374,16 +383,22 @@ export function LoadingScreen({ progress, onComplete, error }: Props) {
               key={`${phase.text}-${pulseKey}`}
               className={`ls-status ${isComplete ? "is-success" : ""}`}
             >
-              {isComplete ? "Your Roadmap is Ready! ✨" : phase.text}
+              {isComplete ? "Your Roadmap is Ready! ✨" : examWaiting ? "Preparing your exam schedule…" : paused ? "Resource search paused" : resourceStatus ? "Finding videos and readings…" : phase.text}
             </div>
 
             <div className="mt-6 flex items-center justify-between text-[13px]">
               <span className="ls-muted">
-                {isComplete ? "Saved and ready to explore" : phase.sub}
+                {isComplete ? "Saved and ready to explore" : examWaiting ? "Waiting for your AI provider · 90s limit" : resourceStatus || phase.sub}
               </span>
-              <span className="ls-percent">{Math.round(pct)}%</span>
+              <span className="ls-percent">{examWaiting?seconds+"s":Math.round(pct)+"%"}</span>
             </div>
-            <div className="ls-progress-track">
+            {toggleSearch&&<div className="my-3"><button className="rounded-full border border-teal-300/40 px-4 py-2 text-sm text-teal-200" onClick={toggleSearch}>{paused?"Resume search":"Pause search"}</button>{paused&&<p role="status" className="mt-2 text-sm">Current requests will finish. Keep this tab open to resume.</p>}</div>}
+            {isComplete && resourceStatus && (
+              <p className="mt-3 text-sm text-amber-200" role="status">
+                {resourceStatus}
+              </p>
+            )}
+            <div className="ls-progress-track" hidden={examWaiting}>
               <div className="ls-progress-fill" style={{ width: `${pct}%` }} />
             </div>
 

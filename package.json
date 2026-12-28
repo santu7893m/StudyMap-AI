@@ -1,15 +1,19 @@
 {
   "name": "tanstack_start_ts",
   "private": true,
+  "license": "MIT",
   "sideEffects": false,
   "type": "module",
   "scripts": {
+    "test": "tsc --noEmit && node run-local.cjs && node tests/staging.mjs",
     "dev": "vite dev",
     "build": "vite build && node adapt.mjs",
     "build:dev": "vite build --mode development",
     "preview": "vite preview",
     "lint": "eslint .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "check:release": "node --experimental-strip-types tests/release.mjs",
+    "test:database": "node tests/staging.mjs"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "^2.0.48",
@@ -98,7 +102,8 @@
     "prettier": "^3.7.3",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.56.1",
-    "vite": "8.4.4"
+    "vite": "8.4.4",
+    "@electric-sql/pglite": "0.6.4"
   },
   "overrides": {
     "undici": "^8.5.0",

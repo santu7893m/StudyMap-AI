@@ -1,16 +1,30 @@
+import {StudyMath} from "./StudyMath"
 import { useSaveReview } from "./Reviews";
 import { quizRating } from "@/lib/review";
 import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { saveQuizAttempt } from "@/lib/quiz-attempt.functions";
+import { toast } from "sonner";
 import { Check, X, RotateCcw, GraduationCap } from "lucide-react";
 
 export type QuizPayload = {
   title?: string;
   questions: Array<{
+    type?: "mcq" | "true-false";
     q: string;
     choices: string[];
     answer: number;
     explanation?: string;
   }>;
+};
+
+type QuizAttemptSubmission = {
+  attemptId: string;
+  roadmapId: string;
+  title: string;
+  questions: QuizPayload["questions"];
+  answers: number[];
 };
 
 export function QuizCard({
@@ -21,6 +35,16 @@ export function QuizCard({
   roadmapId: string;
 }) {
   const save = useSaveReview();
+  const saveAttempt = useServerFn(saveQuizAttempt);
+  const queryClient = useQueryClient();
+  const attempt = useMutation({
+    mutationFn: (payload: QuizAttemptSubmission) => saveAttempt({ data: payload }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["quiz-attempts"] });
+      toast.success("Quiz result saved to your history.");
+    },
+    onError: () => toast.error("Quiz result wasn't saved. Retry without retaking it."),
+  });
   const [picks, setPicks] = useState<Record<number, number>>({});
   const [submitted, setSubmitted] = useState(false);
 
@@ -33,6 +57,7 @@ export function QuizCard({
   const reset = () => {
     setPicks({});
     setSubmitted(false);
+    attempt.reset();
   };
 
   return (
@@ -51,7 +76,7 @@ export function QuizCard({
           return (
             <li key={i} className="space-y-2">
               <p className="text-sm font-medium">
-                {i + 1}. {q.q}
+                {i + 1}. <StudyMath text={q.q}/>
               </p>
               <div className="grid gap-1.5">
                 {q.choices.map((c, ci) => {
@@ -77,7 +102,7 @@ export function QuizCard({
                       <span className="grid h-5 w-5 place-items-center rounded-full border border-current text-[10px] font-bold">
                         {String.fromCharCode(65 + ci)}
                       </span>
-                      <span className="flex-1">{c}</span>
+                      <span className="flex-1"><StudyMath text={c}/></span>
                       {showState && isAnswer && <Check className="h-4 w-4" />}
                       {showState && isPicked && !isAnswer && (
                         <X className="h-4 w-4" />
@@ -89,7 +114,7 @@ export function QuizCard({
               {submitted && q.explanation && (
                 <p className="rounded-md bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
                   <span className="font-semibold text-foreground">Why: </span>
-                  {q.explanation}
+                  <StudyMath text={q.explanation}/>
                 </p>
               )}
             </li>
@@ -103,6 +128,13 @@ export function QuizCard({
             onClick={() => {
               setSubmitted(true);
               const title = data.title?.trim() || data.questions[0].q;
+              attempt.mutate({
+                attemptId: crypto.randomUUID(),
+                roadmapId,
+                title: title.slice(0, 300),
+                questions: data.questions,
+                answers: data.questions.map((_, index) => picks[index]),
+              });
               save.mutate({
                 topic: {
                   roadmap_id: roadmapId,
@@ -115,7 +147,10 @@ export function QuizCard({
               });
             }}
             disabled={
-              !total || save.isPending || Object.keys(picks).length !== total
+              !total ||
+              save.isPending ||
+              attempt.isPending ||
+              Object.keys(picks).length !== total
             }
             className="rounded-lg bg-gradient-primary px-3 py-1.5 text-xs font-medium text-primary-foreground disabled:opacity-40"
           >
@@ -127,8 +162,22 @@ export function QuizCard({
               Score: {correct} / {total} · {Math.round((100 * correct) / total)}
               % {correct / total < 0.7 ? "· Needs practice" : ""}
             </span>
+            {attempt.isSuccess && (
+              <span role="status" className="text-xs text-success">Saved to quiz history</span>
+            )}
+            {attempt.isError && attempt.variables && (
+              <button
+                type="button"
+                disabled={attempt.isPending}
+                onClick={() => attempt.mutate(attempt.variables)}
+                className="rounded-lg border border-destructive/40 px-2 py-1 text-xs text-destructive disabled:opacity-50"
+              >
+                Retry saving result
+              </button>
+            )}
             <button
               onClick={reset}
+              disabled={attempt.isPending || save.isPending}
               className="ml-auto inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-xs hover:bg-surface"
             >
               <RotateCcw className="h-3 w-3" /> Retry

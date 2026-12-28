@@ -1,6 +1,5 @@
 // Server-only helpers for live resource discovery.
-// Primary: Tavily (fast, clean, purpose-built for AI agents).
-// Fallback: Firecrawl (kept for graceful degradation).
+import { parallelSearch, providerSearch } from "./search-adapters.server";
 // Used both by on-demand server functions in resources.functions.ts and by
 // roadmap generation to pre-fetch + cache resources once.
 
@@ -19,6 +18,7 @@ import {
   type DocsResource,
   type YoutubeResource,
 } from "./url-validation";
+import { matchesTopic } from "./curriculum";
 
 export type FirecrawlResult = { url?: string; title?: string; description?: string };
 
@@ -65,6 +65,7 @@ export async function tavilySearch(
   if (days) body.days = days;
 
   const res = await fetch(TAVILY_ENDPOINT, {
+    signal: AbortSignal.timeout(9000),
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -104,6 +105,7 @@ export async function firecrawlSearch(
   const body: Record<string, unknown> = { query: q, limit: opts.limit ?? 10 };
   if (opts.tbs) body.tbs = opts.tbs;
   const res = await fetch(FIRECRAWL_ENDPOINT, {
+    signal: AbortSignal.timeout(9000),
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -143,6 +145,7 @@ export async function serperSearch(
   const tbs = tbsToSerperDateRestrict(opts.tbs);
   if (tbs) body.tbs = tbs;
   const res = await fetch(SERPER_ENDPOINT, {
+    signal: AbortSignal.timeout(9000),
     method: "POST",
     headers: { "X-API-KEY": key, "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -187,6 +190,7 @@ export async function exaSearch(query: string, opts: SearchOpts = {}): Promise<F
   const startDate = tbsToExaStartDate(opts.tbs);
   if (startDate) body.startPublishedDate = startDate;
   const res = await fetch(EXA_ENDPOINT, {
+    signal: AbortSignal.timeout(9000),
     method: "POST",
     headers: { "x-api-key": key, "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -206,9 +210,6 @@ export async function exaSearch(query: string, opts: SearchOpts = {}): Promise<F
 }
 
 // ─── Provider router ──────────────────────────────────────────────────────
-// Chain: Tavily → Serper → Exa → Firecrawl. First success wins. Providers
-// without a configured API key are skipped silently. If every provider fails
-// the last error throws — cache-first callers catch it and return stale/fallback.
 type Provider = {
   name: string;
   hasKey: boolean;
@@ -217,24 +218,14 @@ type Provider = {
 
 export async function liveSearch(query: string, opts: SearchOpts = {}): Promise<FirecrawlResult[]> {
   const providers: Provider[] = [
+    {name:"google",hasKey:!!(process.env.GOOGLE_SEARCH_API_KEY && process.env.GOOGLE_SEARCH_CX),
+      run:(q,o)=>providerSearch("google",process.env.GOOGLE_SEARCH_API_KEY+":"+process.env.GOOGLE_SEARCH_CX,q,o.includeDomains,o.excludeDomains)},
     { name: "tavily", hasKey: !!process.env.TAVILY_API_KEY, run: tavilySearch },
     { name: "serper", hasKey: !!process.env.SERPER_API_KEY, run: serperSearch },
     { name: "exa", hasKey: !!process.env.EXA_API_KEY, run: exaSearch },
     { name: "firecrawl", hasKey: !!process.env.FIRECRAWL_API_KEY, run: firecrawlSearch },
   ];
-  let lastErr: unknown = new Error("No search providers configured");
-  for (const p of providers) {
-    if (!p.hasKey) continue;
-    try {
-      const results = await p.run(query, opts);
-      console.info(`[liveSearch] ${p.name} ok (${results.length}) q="${query.slice(0, 80)}"`);
-      return results;
-    } catch (err) {
-      lastErr = err;
-      console.warn(`[liveSearch] ${p.name} failed:`, err instanceof Error ? err.message : err);
-    }
-  }
-  throw lastErr;
+  return parallelSearch(providers.filter(p=>p.hasKey).map(p=>p.run(query,opts)));
 }
 
 function dedupeByUrl(results: FirecrawlResult[]): FirecrawlResult[] {
@@ -363,7 +354,7 @@ export function pickBestYoutube(
   const tok = topicTokens(topic);
   const scored = results
     .map((r) => ({ r, s: rankYoutube(r, tok) + preferredHostBoost(r.url ?? "", preferredHosts) }))
-    .filter((x) => x.s >= 0)
+    .filter((x) => x.s >= 0 && matchesTopic(topic, `${x.r.title ?? ""} ${x.r.description ?? ""}`))
     .sort((a, b) => b.s - a.s);
   const best = scored[0]?.r;
   if (!best?.url) return null;
@@ -458,7 +449,7 @@ export function pickRankedDocs(
   const tok = topicTokens(topic);
   const scored = results
     .map((r) => ({ r, s: rankDocs(r, tok) + preferredHostBoost(r.url ?? "", opts.preferredHosts) }))
-    .filter((x) => x.s >= 0)
+    .filter((x) => x.s >= 0 && matchesTopic(topic, `${x.r.title ?? ""} ${x.r.description ?? ""}`))
     .filter((x) => {
       if (!opts.textbookOnly) return true;
       const url = x.r.url ?? "";
@@ -689,27 +680,6 @@ const DOC_EXCLUDES = [
   ...PAID_EXCLUDES,
 ];
 
-/** Wikipedia fallback for a *topic* — narrow, allows framing, always free. */
-function wikipediaFallback(topic: string): DocsResource {
-  return {
-    url: `https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(topic)}&go=Go`,
-    title: `${topic} — Wikipedia`,
-    source: "en.wikipedia.org",
-    free: true,
-  };
-}
-
-/** Open-textbook fallback for the *whole-roadmap* doc. Points at Wikibooks —
- *  a real book-style resource — not a generic Wikipedia search page. */
-function openTextbookFallback(courseName: string): DocsResource {
-  return {
-    url: `https://en.wikibooks.org/w/index.php?search=${encodeURIComponent(courseName)}&title=Special:Search&go=Go`,
-    title: `${courseName} — Wikibooks (open textbook)`,
-    source: "en.wikibooks.org",
-    free: true,
-  };
-}
-
 export async function searchTopicResources(
   topic: string,
   courseContext: string,
@@ -762,7 +732,7 @@ export async function searchTopicResources(
 
   const youtube = pickBestYoutube(ytPool, topic, opts.preferredHosts);
   const docCandidates = pickRankedDocs(docPool, topic, { preferredHosts: opts.preferredHosts }, 8);
-  const docs = (await pickFirstVerifiedDoc(docCandidates)) ?? wikipediaFallback(topic);
+  const docs = await pickFirstVerifiedDoc(docCandidates);
   return { youtube, docs };
 }
 
@@ -802,7 +772,7 @@ export async function searchTextbookDocs(
     preferredHosts: opts.preferredHosts,
   }, 8);
   const picked = await pickFirstVerifiedDoc(candidates);
-  return { docs: picked ?? openTextbookFallback(courseName) };
+  return { docs: picked };
 }
 
 /** Fallback links when Firecrawl is unavailable / returns nothing.

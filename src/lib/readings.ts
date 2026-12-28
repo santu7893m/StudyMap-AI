@@ -3,7 +3,8 @@ export type Lesson = {
   lookup?:string;
   chapters?: string[];
   cachedResources?: {
-    docs?: { url?: string } | null;
+    reviewOf?:string;
+    docs?: { url?: string; title?:string } | null;
     youtube?: { url: string; title: string } | null;
   } | null;
 };

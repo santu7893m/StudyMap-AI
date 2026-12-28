@@ -115,202 +115,34 @@ Adaptive review + next-day mission
 
 ---
 
-## Local setup
+## Try without a key
 
-### 1. Prerequisites
+Open public/demo.html in a browser. Reorder the sample, answer the determinant question and print the schedule. The studio is self-contained. Its JSON outline is a local working copy. Save it before closing the page.
 
-- Node.js 24+
-- npm
-- A Supabase project
+## Run the full app
 
-### 2. Clone and install
+1. Use Node 26 and npm. Run **npm ci**.
+2. Create an empty disposable Supabase project. Run every SQL file in **supabase/migrations** in ascending filename order. The baseline is for empty projects only. Existing deployments should check applied versions and back up before applying missing migrations.
+3. Copy .env.example to .env. Set both URL entries to your project URL and both publishable entries to its publishable key. Set SUPABASE_SERVICE_ROLE_KEY only on the server for admin actions. Generate STUDY_CREDENTIAL_SECRET privately using 32 random bytes encoded as 64 lowercase hexadecimal characters. Keep the value stable. Never put private credentials in VITE variables.
+4. Run **npm run dev**. Add the displayed development origin and its /auth callback to Supabase Auth settings. Use email authentication or configure Google for your own project. Check existing branding, canonical URLs and privacy copy before hosting.
+5. Connect your personal provider in the app to create a new AI plan. Search adapters are optional. Google Custom Search takes both a key and engine ID. Model and search availability depend on provider permissions and quota. Never place student credentials in repository files.
 
-```bash
-git clone https://github.com/santu7893m/StudyMap-AI.git
-cd StudyMap-AI
-npm install
-```
+## Verify and host
 
-### 3. Configure Supabase
+Run **npm test** for types, regression tests, a fresh database build and simulated access checks. Run **npm run build** for the hosting bundle. For a local container use **docker compose up --build** with .env and open http://localhost:3000. Compose expects an external Supabase instance. Test callbacks and storage with synthetic accounts before use.
 
-1. Create a separate Supabase project.
-2. Apply every SQL file from `supabase/migrations` in filename order.
-3. Configure authentication and the local redirect URL for `/auth`.
+## Study workflow
 
-Create `.env.local`:
+Dashboard → Library offers private JSON export, browser lesson logging controls and offline outlines. To schedule a local copy, download an outline, open Offline studio and import it. Use arrows or drag rows. Export CSV or use Print to save a PDF. Your online progress is unchanged. Private backups contain sensitive information and are separate from outlines.
 
-```dotenv
-VITE_SUPABASE_URL=https://your-project.supabase.co
-VITE_SUPABASE_PUBLISHABLE_KEY=your_supabase_publishable_key
+Create flashcards in Library and choose a timed practice preset. These are editable study materials with simulated scoring. They do not constitute an official exam or verified past paper. Use missed-card practice for revision.
 
-# Optional browser OAuth broker
-VITE_AUTH_BROKER_URL=https://your-broker.example.com/~oauth/initiate
+## Project map
 
-# Server-side credential encryption
-STUDY_CREDENTIAL_SECRET=replace_with_a_random_64_character_hex_secret
+- src/routes contains pages and authenticated study flows.
+- src/components/app contains the planner, library and tutor interfaces.
+- src/lib contains generation, provider adapters, scheduling and persistence.
+- tests contains local regression checks. No live credentials should be required.
+- See CONTRIBUTING.md, SECURITY.md, ROADMAP.md and IMPLEMENTATION.md for development and release notes.
 
-# Optional server AI provider keys
-OPENAI_API_KEY=
-GEMINI_API_KEY=
-GROQ_API_KEY=
-OPENROUTER_API_KEY=
-MISTRAL_API_KEY=
-CEREBRAS_API_KEY=
-
-# Optional provider priority and model overrides
-AI_PROVIDER_ORDER=openai,gemini,groq,openrouter,mistral,cerebras
-# Use semicolon-separated provider=model pairs
-AI_MODEL_OVERRIDES=gemini=gemini-2.5-flash;groq=llama-3.3-70b-versatile
-
-# Optional server-side web search keys
-TAVILY_API_KEY=
-FIRECRAWL_API_KEY=
-SERPER_API_KEY=
-EXA_API_KEY=
-```
-
-`STUDY_CREDENTIAL_SECRET` must remain stable. It is a 64-character lowercase hexadecimal string and encrypts saved browser provider connections. Rotating it invalidates previously sealed credentials.
-
-Never expose service-role keys or provider secrets through `VITE_*` variables.
-
-### 4. Start the app
-
-```bash
-npm run dev
-```
-
-Open the local URL printed by Vite. Existing plans, schedule previews and self-checks remain available without an AI key.
-
----
-
-## AI configuration
-
-**New roadmaps require a verified personal AI key.** Open a skill or exam form, choose **Connect AI**, select a provider and use **Test and connect**. Saved connections are restored for the same account and browser. Search keys are optional.
-
-Generation stops if the provider fails or returns an unusable plan. The learner can retry or return to the form to change providers. The app does not substitute a generic schedule. Run `node tests/mandatory-key.mjs` to test all three roadmap modes.
-
-### Server provider fallback
-
-Other AI features can use server-managed providers when a personal connection is absent. Server keys cannot satisfy the personal key requirement for roadmap generation.
-
-| Provider | Environment variable | Default model |
-| --- | --- | --- |
-| OpenAI | `OPENAI_API_KEY` | `gpt-4o-mini` |
-| Google Gemini | `GEMINI_API_KEY` | `gemini-2.5-flash` |
-| Groq | `GROQ_API_KEY` | `llama-3.3-70b-versatile` |
-| OpenRouter | `OPENROUTER_API_KEY` | `meta-llama/llama-3.3-70b-instruct:free` |
-| Mistral | `MISTRAL_API_KEY` | `mistral-small-latest` |
-| Cerebras | `CEREBRAS_API_KEY` | `gpt-oss-120b` |
-| NVIDIA | `NVIDIA_API_KEY` | `meta/llama-3.3-70b-instruct` |
-
-Any provider key environment variable may contain multiple comma-separated keys, for example:
-
-```dotenv
-GEMINI_API_KEY=key-one,key-two,key-three
-```
-
-### Personal browser connection
-
-Users can connect NVIDIA, Cerebras, Groq, Google Gemini, OpenRouter or Mistral. The server encrypts each personal key for its account and provider. The browser stores the encrypted token when the learner chooses to remember it. Provider quotas and charges may apply.
-
----
-
-## Resource providers
-
-Resource settings can use separate credentials from Atlas. Providers are browser-account scoped and can be activated independently.
-
-| Resource source | Purpose |
-| --- | --- |
-| Tavily | Fast AI-oriented web search |
-| Brave Search | Privacy-focused web search |
-| Exa | Semantic web search |
-| Serper | Google SERP search |
-| Firecrawl | Search and web discovery |
-| YouTube Data API v3 | Priority video discovery |
-| Open Textbook Library | Open textbook discovery |
-
-Missing matches and provider outages fall back to the built-in study material flow. Provider quotas and fees are provider-dependent.
-
----
-
-## Scripts and validation
-
-```bash
-npm run dev        # Start the development server
-npm run build      # Create a production build
-npm run preview    # Preview the production build
-npm run lint       # Run ESLint
-npm run format     # Format the repository with Prettier
-npx tsc --noEmit   # Run TypeScript type checking
-```
-
-The test scripts cover roadmap generation, adaptive behavior, resources, reminders, reviews, PDFs, dashboard behavior, and launch/PWA checks.
-
-```bash
-node tests/launch.mjs
-node tests/resource-library.mjs
-node tests/courses.mjs
-node tests/review.mjs
-node tests/readings.mjs
-node tests/adaptive.mjs
-```
-
-Some resource tests use mock responses and do not require real provider credentials.
-
----
-
-## Project structure
-
-```text
-src/
-├── components/
-│   ├── app/       # Dashboard, roadmap, study, review, and tutor experiences
-│   ├── learn/     # Lesson and learning hub surfaces
-│   ├── landing/   # Public landing page sections
-│   └── ui/        # Reusable interface primitives
-├── integrations/  # Supabase and authentication integrations
-├── lib/           # AI, roadmap, resource, review, and server utilities
-└── routes/        # TanStack file-based routes
-public/            # PWA assets, illustrations, robots, and offline manifest
-supabase/
-└── migrations/    # Database schema and application migrations
-tests/             # Node-based integration and behavior checks
-```
-
----
-
-## Security notes
-
-- Keep `SUPABASE_SERVICE_ROLE_KEY`, AI keys, search keys, and `STUDY_CREDENTIAL_SECRET` on the server.
-- Never add private credentials to browser or `VITE_*` variables.
-- Use HTTPS and origin-root hosting for PWA installation and service-worker support.
-- Provider credentials should be restricted and rotated when no longer needed.
-- Replace example domains and contact metadata before launching a public deployment.
-
----
-
-## Contributing
-
-Contributions are welcome. For focused changes:
-
-1. Fork the repository.
-2. Create a feature branch.
-3. Keep changes type-safe and covered by the smallest relevant test.
-4. Run `npx tsc --noEmit` and `npm run build`.
-5. Open a pull request with screenshots or test evidence for UI changes.
-
-Please report bugs or feature requests through [GitHub Issues](https://github.com/santu7893m/StudyMap-AI/issues).
-
----
-
-<div align="center">
-
-Built for students who want less guessing and more consistent progress.
-
-<a href="https://github.com/santu7893m/StudyMap-AI/issues">Request a feature</a>
-·
-<a href="https://github.com/santu7893m/StudyMap-AI/issues">Report a bug</a>
-·
-<a href="https://github.com/santu7893m/StudyMap-AI">View repository</a>
-
-</div>
+MIT applies to project-owned code. Review the provenance and permissions of artwork, third-party content, dependencies and linked materials separately before redistribution.

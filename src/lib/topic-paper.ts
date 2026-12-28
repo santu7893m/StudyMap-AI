@@ -280,7 +280,7 @@ export async function topicPaper(p: Paper) {
     runs.push({ value, x });
     x += size;
   }
-  let count = 0;
+  const equations = new Map<string,Formula>();
   for (const block of blocks(p.body)) {
     if (block.kind === "heading") {
       flush();
@@ -290,9 +290,20 @@ export async function topicPaper(p: Paper) {
       label(block.text, 14, "bold");
       y += 6;
     } else if (block.kind === "inline" || block.kind === "display") {
-      if (++count > 48) throw Error("Too many equations");
+
       const display = block.kind === "display";
-      const eq = await typeset(block.text, display);
+      const key=block.kind+":"+block.text;
+      let eq=equations.get(key);
+      if(!eq){
+        try{
+          eq=await typeset(block.text,display)
+          if(equations.size<48)equations.set(key,eq)
+        }catch{
+          // Keep the rest of the lesson readable if one expression is unsupported.
+          for(const word of words(block.text))push(word)
+          continue
+        }
+      }
       if (display) {
         flush();
         room(eq.height + 15);

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { generateTextWithFallback } from "./ai-gateway.server";
+import { dbError } from "@/lib/db-errors";
 
 export type MemoryKind = "preference" | "goal" | "struggle" | "strength" | "fact" | "schedule" | "style";
 
@@ -20,7 +21,7 @@ export async function loadRelevantMemories(
   userId: string,
   roadmapId: string | null,
 ): Promise<AtlasMemory[]> {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("atlas_memories")
     .select("id, kind, content, importance, roadmap_id")
     .eq("user_id", userId)
@@ -28,6 +29,7 @@ export async function loadRelevantMemories(
     .order("importance", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(MAX_MEMORIES_IN_CONTEXT);
+  if (error) throw dbError(error, "loadRelevantAtlasMemories");
   return (data ?? []) as AtlasMemory[];
 }
 
@@ -38,13 +40,18 @@ export async function loadStudyContext(
 ): Promise<string> {
   const since = new Date();
   since.setDate(since.getDate() - 7);
-  const { data: sessions } = await supabase
+  const { data: sessions, error: sessionsError } = await supabase
     .from("study_sessions")
     .select("duration_seconds, started_at, topic_id")
     .eq("user_id", userId)
     .gte("started_at", since.toISOString())
     .order("started_at", { ascending: false })
     .limit(200);
+
+  if (sessionsError) {
+    dbError(sessionsError, "loadAtlasStudyContext.sessions");
+    return "STUDY CONTEXT (last 7 days): unavailable because study activity could not be retrieved. Do not assume there were no sessions.";
+  }
 
   if (!sessions || sessions.length === 0) {
     return "STUDY CONTEXT (last 7 days): no study sessions recorded yet.";
@@ -54,16 +61,26 @@ export async function loadStudyContext(
   const minutes = Math.round(totalSec / 60);
   const avgPerDay = days > 0 ? Math.round(minutes / days) : 0;
 
-  const { data: stats } = await supabase
+  const { data: stats, error: statsError } = await supabase
     .from("user_stats")
     .select("xp_total, level, current_streak, longest_streak")
     .eq("user_id", userId)
     .maybeSingle();
 
+  let statsContext: string;
+  if (statsError) {
+    dbError(statsError, "loadAtlasStudyContext.stats");
+    statsContext = "- XP and streak metrics: unavailable; do not assume they are zero";
+  } else if (stats) {
+    statsContext = `- XP: ${stats.xp_total} · Level ${stats.level} · Streak ${stats.current_streak} (best ${stats.longest_streak})`;
+  } else {
+    statsContext = "- XP and streak metrics: no saved stats record";
+  }
+
   return `STUDY CONTEXT (last 7 days):
 - Total study time: ${minutes} min across ${days} active day(s) (avg ${avgPerDay} min/active day)
 - Sessions logged: ${sessions.length}
-- XP: ${stats?.xp_total ?? 0} · Level ${stats?.level ?? 1} · Streak ${stats?.current_streak ?? 0} (best ${stats?.longest_streak ?? 0})`;
+${statsContext}`;
 }
 
 /** Build the memory section injected into the Atlas system prompt. */

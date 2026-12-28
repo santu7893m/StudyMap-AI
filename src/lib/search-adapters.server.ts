@@ -18,7 +18,19 @@ export async function providerSearch(
     .trim();
   const includeDomains = domains.length ? domains : undefined;
   const excludeDomains = exclude.length ? exclude : undefined;
+  const [apiKey, ...cx] = key.split(":");
   const providers = {
+    google: [
+      "https://customsearch.googleapis.com/customsearch/v1?" +
+        new URLSearchParams({
+          q: scoped,
+          cx: cx.join(":"),
+          num: "8",
+          safe: "active",
+        }),
+      { "X-Goog-Api-Key": apiKey },
+      undefined,
+    ],
     tavily: [
       "https://api.tavily.com/search",
       { Authorization: "Bearer " + key },
@@ -63,9 +75,34 @@ export async function providerSearch(
   if (!response.ok) throw Error(String(response.status));
   const data = (await response.json()) as any;
   const rows =
-    data.results ?? data.organic ?? data.data?.web ?? data.web?.results;
+    data.items ??
+    (source === "google" && data.searchInformation?.totalResults === "0"
+      ? []
+      : undefined) ??
+    data.results ??
+    data.organic ??
+    data.data?.web ??
+    data.web?.results;
   if (!Array.isArray(rows)) throw Error("Unexpected search response");
   return rows
     .map((r) => ({ url: r?.url ?? r?.link, title: r?.title }))
     .filter((r) => typeof r.url === "string" && typeof r.title === "string");
+}
+
+export async function parallelSearch<T extends Hit>(
+  jobs: Promise<T[]>[],
+): Promise<T[]> {
+  const settled = await Promise.allSettled(jobs);
+  const lists = settled.flatMap((r) =>
+    r.status === "fulfilled" ? [r.value] : [],
+  );
+  if (!lists.length) throw Error("No search provider succeeded");
+  const unique = new Map<string, T>();
+  for (let i = 0; lists.some((list) => i < list.length); i++) {
+    for (const list of lists) {
+      const hit = list[i];
+      if (hit?.url && !unique.has(hit.url)) unique.set(hit.url, hit);
+    }
+  }
+  return [...unique.values()];
 }

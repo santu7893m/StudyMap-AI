@@ -3,7 +3,12 @@ const {renderToStaticMarkup}=require("react-dom/server")
 let configured=false
 const nil=()=>null
 const mocks={
+"@/components/app/PlanEditor":{PlanEditor:nil},
+"@/components/app/RepairLinks":{RepairLinks:nil},
+"@/components/ui/button":{Button:"button"},
+"@/components/ui/popover":{Popover:react.Fragment,PopoverTrigger:({children})=>children,PopoverContent:nil},
 "@/components/app/ApiKey":{ApiKey:() => react.createElement("button",null,"Connect AI")},
+"@/components/app/Readings":{PermanentStorage:react.createContext(true)},
 "@/lib/month-two":require("../src/lib/month-two.ts"),
 "@tanstack/react-query":{useQuery:({queryKey})=>({data:queryKey[0]==="atlas-status"?{configured}:{roadmap:{title:"Test plan",plan:{},mode:"exam"},messages:[]}}),useQueryClient:nil,useMutation:()=>({})},
 "@tanstack/react-router":{createFileRoute:()=>opts=>({...opts,useParams:()=>({id:"test"})}),useNavigate:nil,Link:"a"},
@@ -36,4 +41,12 @@ assert.doesNotMatch(html,/Online|API_KEY|provider keys/)
 assert.match(html,configured?/AI enabled/:/Try a self-check/)
 assert.match(html,width<1024?/rounded-t-3xl/:/max-w-6xl/)
 }}
+globalThis.location.hash=""
+globalThis.innerWidth=1366
+const docked=renderToStaticMarkup(react.createElement(page))
+assert.match(docked,/role="separator"/)
+assert.match(docked,/aria-orientation="vertical"/)
+assert.match(docked,/aria-controls="atlas-dock"/)
+assert.match(docked,/aria-valuenow="400"/)
+assert.match(docked,/tabindex="0"/)
 console.log("Atlas compact and desktop render checks passed")

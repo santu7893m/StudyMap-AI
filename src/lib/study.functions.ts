@@ -1,11 +1,12 @@
 import {getRequest} from "@tanstack/react-start/server"
-import {localDays,shift} from "./local-days"
+import {localDays} from "./local-days"
 const userDay=()=>localDays(getRequest().headers.get("x-study-timezone"))
 import {retention} from "./month-two";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { dbError } from "@/lib/db-errors";
+import { summarizeStudySessions } from "@/lib/study-analytics";
 
 /* ------------ TASKS ------------ */
 
@@ -75,13 +76,7 @@ export const toggleTask = createServerFn({ method: "POST" })
     if (error) throw dbError(error, "toggleTask");
 
     if (data.done) {
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      await supabaseAdmin.rpc("award_xp", {
-        _user_id: context.userId,
-        _kind: "task_done",
-        _amount: 5,
-        _meta: { task_id: data.id },
-      });
+      const {error:creditError}=await (context.supabase as any).rpc("claim_study_credit",{record_id:data.id,is_task:true}); if(creditError)console.warn("Task saved but XP unavailable");
     }
     return { ok: true };
   });
@@ -122,25 +117,19 @@ export const logStudySession = createServerFn({ method: "POST" })
         .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const { error } = await context.supabase.from("study_sessions").insert({
+    const { data:session,error } = await context.supabase.from("study_sessions").insert({
       user_id: context.userId,
       duration_seconds: data.duration_seconds,
       kind: data.kind ?? "focus",
       source: data.source ?? "manual",
       roadmap_id: data.roadmap_id ?? null,
       topic_id: data.topic_id ?? null,
-    });
+    }).select("id").single();
     if (error) throw dbError(error, "logStudySession");
     // 1 XP per minute studied
-    const xp = Math.max(1, Math.round(data.duration_seconds / 60));
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    await supabaseAdmin.rpc("award_xp", {
-      _user_id: context.userId,
-      _kind: "session",
-      _amount: xp,
-      _meta: {},
-    });
-    return { ok: true, xp };
+    const {data:xp,error:xpError}=await (context.supabase as any).rpc("claim_study_credit",{record_id:session.id,is_task:false})
+    if(xpError)console.warn("Study time saved but XP could not be confirmed")
+    return {ok:true,xp:xp??0};
   });
 
 /**
@@ -177,28 +166,18 @@ export const logResourceTime = createServerFn({ method: "POST" })
         .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const { error } = await context.supabase.from("study_sessions").insert({
+    const { data:session,error } = await context.supabase.from("study_sessions").insert({
       user_id: context.userId,
       duration_seconds: data.duration_seconds,
       kind: "focus",
       source: "auto",
       roadmap_id: data.roadmap_id ?? null,
       topic_id: data.topic_id ?? null,
-    });
+    }).select("id").single();
     if (error) throw dbError(error, "logResourceTime");
-    const xp = Math.max(1, Math.round(data.duration_seconds / 60));
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    await supabaseAdmin.rpc("award_xp", {
-      _user_id: context.userId,
-      _kind: "session",
-      _amount: xp,
-      _meta: {
-        resource_kind: data.resource_kind,
-        resource_url: data.resource_url,
-        resource_title: data.resource_title ?? "",
-      },
-    });
-    return { ok: true, xp };
+    const {data:xp,error:xpError}=await (context.supabase as any).rpc("claim_study_credit",{record_id:session.id,is_task:false})
+    if(xpError)console.warn("Study time saved but XP could not be confirmed")
+    return {ok:true,xp:xp??0};
   });
 
 /* ------------ EXAM TARGETS ------------ */
@@ -307,34 +286,31 @@ export const getDashboardOverview = createServerFn({ method: "GET" })
     ]);
 
     const sessions = sessionsRes.data ?? [];
-    // Build 90 day minute buckets (in local date terms via ISO slice for stability)
-    const days90: { date: string; minutes: number }[] = [];
-    for (let i = 89; i >= 0; i--) {
-      const d = new Date(now);
-      d.setDate(d.getDate() - i);
-      days90.push({ date: shift(today,-i), minutes: 0 });
-    }
-    const idx = new Map(days90.map((d, i) => [d.date, i]));
-    for (const s of sessions) {
-      const key=day(s.started_at);
-      const i = idx.get(key);
-      if (i !== undefined) days90[i].minutes += Math.round((s.duration_seconds ?? 0) / 60);
-    }
-    const days30 = days90.slice(-30);
-    const week = days90.slice(-7);
-    const weekTotal = week.reduce((a, b) => a + b.minutes, 0);
-    const monthTotal = days30.reduce((a, b) => a + b.minutes, 0);
-    const quarterTotal = days90.reduce((a, b) => a + b.minutes, 0);
-    const activeDays30 = days30.filter((d) => d.minutes > 0).length;
-    const activeDays90 = days90.filter((d) => d.minutes > 0).length;
-    const consistency = Math.round((activeDays30 / 30) * 100);
-    const bestDay = days90.reduce(
-      (best, d) => (d.minutes > best.minutes ? d : best),
-      { date: "", minutes: 0 } as { date: string; minutes: number },
+    const analytics = summarizeStudySessions(
+      sessions.map((session) => ({
+        startedAt: session.started_at,
+        durationSeconds: session.duration_seconds,
+      })),
+      now,
+      day,
     );
-    const avgPerActiveDay = activeDays90 > 0 ? Math.round(quarterTotal / activeDays90) : 0;
+    const {
+      days90,
+      days30,
+      week,
+      weekTotal,
+      monthTotal,
+      quarterTotal,
+      activeDays30,
+      activeDays90,
+      consistency,
+      bestDay,
+      avgPerActiveDay,
+    } = analytics;
 
     return {
+      analyticsAvailable: !sessionsRes.error,
+      activityAvailable: !sessionsRes.error && !plansRes.error,
       activity:sessionsRes.error||plansRes.error?null:retention(plansRes.data??[],sessions,now,day),
       stats: statsRes.data ?? {
         xp_total: 0,
@@ -359,31 +335,6 @@ export const getDashboardOverview = createServerFn({ method: "GET" })
     };
   });
 
-
-/* ------------ AWARD XP (callable from client when needed) ------------ */
-
-export const awardXp = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator((d: { kind: string; amount: number; meta?: Record<string, unknown> }) =>
-    z
-      .object({
-        kind: z.enum(["topic_done", "streak", "quiz", "session", "task_done", "review_done"]),
-        amount: z.number().int().min(0).max(500),
-        meta: z.record(z.string(), z.unknown()).optional(),
-      })
-      .parse(d),
-  )
-  .handler(async ({ data, context }) => {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { error } = await supabaseAdmin.rpc("award_xp", {
-      _user_id: context.userId,
-      _kind: data.kind as never,
-      _amount: data.amount,
-      _meta: (data.meta ?? {}) as never,
-    });
-    if (error) throw dbError(error, "awardXp");
-    return { ok: true };
-  });
 
 /* ------------ PUBLIC LANDING STATS (no auth) ------------ */
 

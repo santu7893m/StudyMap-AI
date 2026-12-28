@@ -1,3 +1,6 @@
+import {Resume} from "@/components/app/Resume"
+import {StudyExport} from "@/components/app/StudyExport"
+import {Studio} from "@/components/app/Studio"
 import {progressStats} from "@/components/app/roadmap-progress"
 import {survivalProgressStats} from "@/components/app/survival-progress"
 import {DailyStats,Trends,Summit} from "@/components/app/StudyViews"
@@ -51,8 +54,6 @@ import {
   ArrowRight,
   Search,
   Map as MapIcon,
-  User,
-  Settings as SettingsIcon,
   Sparkles,
   Rocket,
   GraduationCap,
@@ -66,6 +67,7 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
+import { roadmapLibraryMatches } from "@/lib/library-search";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   head: () => ({ meta: [{ title: "Dashboard — StudyMap AI" }] }),
@@ -93,7 +95,12 @@ function Dashboard() {
       });
   }, [navigate]);
 
-  const { data: roadmaps = [], isLoading } = useQuery({
+  const {
+    data: roadmaps = [],
+    isLoading,
+    isError: roadmapsError,
+    refetch: refetchRoadmaps,
+  } = useQuery({
     queryKey: ["roadmaps"],
     queryFn: () => fetchRoadmaps(),
   });
@@ -109,7 +116,7 @@ function Dashboard() {
     refetch: refetchMission,
   } = useQuery({ queryKey: ["mission",date,zone], queryFn: () => fetchMission() });
 
-  const views = ["Today", "Roadmaps", "Progress", "Atlas"] as const;
+  const views = ["Today", "Roadmaps", "Progress", "Atlas","Library"] as const;
   const [view, setView] = useState<(typeof views)[number]>("Today");
   const next = mission?.nextTopic;
   const current = mission?.primaryRoadmap;
@@ -205,10 +212,7 @@ const removeMut = useMutation({
   const heading=sessionLabel(due?.topic_title||next?.title||current?.title||"Create your first study plan",next?.phase||"")
   const course=next?.roadmap_title?.split(" · ")[0]
   const filtered = useMemo(
-    () =>
-      roadmaps.filter((r) =>
-        r.title.toLowerCase().includes(query.toLowerCase()),
-      ),
+    () => roadmapLibraryMatches(roadmaps, query),
     [roadmaps, query],
   );
 
@@ -238,6 +242,7 @@ const removeMut = useMutation({
           <div className="ml-2 hidden md:flex md:ml-4 flex-1 max-w-xl relative">
             <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
+              aria-label="Search your roadmaps"
               value={query}
               onFocus={() => setView("Roadmaps")}
               onChange={(e) => setQuery(e.target.value)}
@@ -298,12 +303,6 @@ const removeMut = useMutation({
                   </div>
                 </div>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem>
-                  <User className="h-4 w-4 mr-2" /> Profile
-                </DropdownMenuItem>
-                <DropdownMenuItem>
-                  <SettingsIcon className="h-4 w-4 mr-2" /> Settings
-                </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   onClick={signOut}
@@ -327,7 +326,7 @@ const removeMut = useMutation({
         </div>
       </header>
 
-      <main className="relative z-10 mx-auto max-w-[1220px] px-4 py-8 md:px-6 md:py-10">
+      <main id="main-content" tabIndex={-1} className="relative z-10 mx-auto max-w-[1220px] px-4 py-8 md:px-6 md:py-10">
         <div className="flex flex-wrap items-center justify-between gap-3">
         <div><p suppressHydrationWarning className="mb-1 text-sm font-medium text-teal-300">{clock.toLocaleDateString(undefined,{weekday:"long",month:"long",day:"numeric"})} · {clock.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"})}</p><h1 suppressHydrationWarning className="font-display text-2xl font-bold sm:text-3xl">
           {greeting}, {firstName}
@@ -335,20 +334,22 @@ const removeMut = useMutation({
         <StudyTools/></div>
         <nav
           aria-label="Dashboard sections"
-          className="mb-6 mt-4 flex gap-1 border-b border-slate-700/70 sm:gap-6"
+          className="mb-6 mt-4 flex flex-wrap gap-1 border-b border-slate-700/70 sm:gap-6"
         >
           {views.map((v) => (
             <button
               key={v}
               aria-pressed={view === v}
               onClick={() => setView(v)}
-              className="min-h-12 flex-1 border-b-2 border-transparent px-1 text-sm font-semibold text-slate-400 hover:text-white aria-pressed:border-teal-300 aria-pressed:text-teal-200 sm:flex-none sm:px-3 sm:text-base"
+              className="min-h-12 flex-1 border-b-2 border-transparent px-1 text-sm font-semibold text-slate-400 hover:text-white aria-pressed:border-teal-300 aria-pressed:text-teal-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-300 sm:flex-none sm:px-3 sm:text-base"
             >
               {v}
             </button>
           ))}
         </nav>
-        <div hidden={view !== "Today"}>
+        {view==="Library"&&<><StudyExport plans={roadmaps}/><Studio plans={roadmaps}/></>}
+        {!isLoading&&!roadmapsError&&!roadmaps.length&&view==="Today"&&<section className="mb-5 rounded-2xl border border-teal-300/20 bg-teal-300/5 p-6"><h2 className="text-xl font-bold">Build your first study routine</h2><p className="my-3">Choose a skill or exam. Set a daily time budget and connect your AI provider. Save key ideas as cards in Library to practise later.</p><div className="flex flex-wrap gap-5 text-teal-200"><Link to="/skill">Learn a skill</Link><Link to="/exam">Prepare for an exam</Link><button onClick={()=>setView("Library")}>Explore Library</button></div></section>}
+        <div hidden={view !== "Today"}><Resume/>
           <div className="grid items-stretch gap-4 lg:grid-cols-[minmax(0,1fr)_375px]">
           {missionLoading ? (
             <MissionControlSkeleton />
@@ -438,24 +439,40 @@ const removeMut = useMutation({
               )}
             </div>
             <div className="min-w-0 [&>section]:mt-0">
-              <Reviews plans={roadmaps}/>
+              {roadmapsError ? (
+                <div role="alert" className="rounded-xl border border-destructive/30 p-4 text-sm">
+                  <p>Could not load your roadmaps, so review items may be incomplete.</p>
+                  <button className="mt-2 underline" onClick={() => refetchRoadmaps()}>
+                    Retry loading roadmaps
+                  </button>
+                </div>
+              ) : (
+                <Reviews plans={roadmaps}/>
+              )}
             </div>
           </div>
         </div>
         {view === "Progress" && (
           <>
             <section className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
-             <div>{overviewError?<button className={action} onClick={()=>refetchOverview()}>Retry progress</button>:overview?<Trends days={overview.days90} xp={stats.xp_total??0} level={stats.level??1} streak={stats.current_streak??0} activity={overview.activity}/>:<p>Loading progress…</p>}</div>
+             <div>{overviewError?<button className={action} onClick={()=>refetchOverview()}>Retry progress</button>:overview?<Trends days={overview.days90} xp={stats.xp_total??0} level={stats.level??1} streak={stats.current_streak??0} activity={overview.activity} analyticsAvailable={overview.analyticsAvailable}/>:<p>Loading progress…</p>}</div>
              <div className="min-w-0 space-y-4">
                <ExamCountdowns exams={overview?.exams??[]} roadmaps={roadmaps}/>
                <section className="rounded-3xl border border-slate-700/60 bg-[#101a29] p-5"><h2 className="mb-4 font-display text-lg font-bold">Roadmap progress</h2>
-               {roadmaps.slice(0,5).map(plan=>{
+               {roadmapsError ? (
+                 <div role="alert" className="text-sm">
+                   <p>Could not load roadmap progress.</p>
+                   <button className="mt-2 underline" onClick={() => refetchRoadmaps()}>
+                     Retry loading roadmaps
+                   </button>
+                 </div>
+               ) : roadmaps.slice(0,5).map(plan=>{
                  const raw=(plan.plan??{}) as Record<string,any>
                  const flags=(plan.progress??{}) as Record<string,boolean>
                  const result=raw?.kind==="survival"?survivalProgressStats(raw as any,flags):progressStats(raw as any,flags)
                  return <Link key={plan.id} to="/roadmap/$id" params={{id:plan.id}} className="mb-4 block text-sm last:mb-0"><div className="flex items-start justify-between gap-3"><span className="min-w-0 break-words">{plan.title}</span><span className="shrink-0 text-teal-200">{result.total?result.done+" / "+result.total:"—"}</span></div><div className="mt-2 h-1.5 overflow-hidden rounded bg-slate-700"><div className="h-full bg-teal-300" style={{width:(result.pct||0)+"%"}}/></div></Link>
                })}
-               {!roadmaps.length&&<p className="text-sm text-slate-400">Create your first roadmap to track completed topics.</p>}
+               {!roadmapsError&&!roadmaps.length&&<p className="text-sm text-slate-400">Create your first roadmap to track completed topics.</p>}
                {roadmaps.length>5&&<button className="text-sm text-teal-300" onClick={()=>setView("Roadmaps")}>View all roadmaps</button>}</section>
              </div>
             </section>
@@ -486,7 +503,7 @@ const removeMut = useMutation({
         )}
         {view === "Atlas" && (
           <div className="grid gap-6 md:grid-cols-2">
-            <AIRecommendations roadmaps={roadmaps} />
+            {isLoading?<p>Loading study progress…</p>:roadmapsError?<button onClick={()=>void refetchRoadmaps()}>Retry loading recommendations</button>:<AIRecommendations roadmaps={roadmaps} />}
             <AtlasMemoriesPanel />
           </div>
         )}
@@ -510,7 +527,7 @@ const removeMut = useMutation({
                     Everything you're learning, in one place.
                   </p>
                 </div>
-                {roadmaps.length > 0 && (
+                {!roadmapsError && roadmaps.length > 0 && (
                   <div className="text-xs text-muted-foreground">
                     {filtered.length} of {roadmaps.length}
                   </div>
@@ -518,10 +535,19 @@ const removeMut = useMutation({
               </div>
 
               {isLoading && (
-                <p className="mt-6 text-sm text-muted-foreground">Loading...</p>
+                <p role="status" className="mt-6 text-sm text-muted-foreground">Loading roadmaps…</p>
               )}
 
-              {!isLoading && roadmaps.length === 0 && (
+              {roadmapsError && (
+                <div role="alert" className="mt-6 rounded-2xl border border-destructive/30 p-5">
+                  <p>Could not load your saved roadmaps. Your plans have not been deleted.</p>
+                  <button className="mt-3 underline" onClick={() => refetchRoadmaps()}>
+                    Retry loading roadmaps
+                  </button>
+                </div>
+              )}
+
+              {!isLoading && !roadmapsError && roadmaps.length === 0 && (
                 <div
                   className="relative mt-6 overflow-hidden rounded-3xl border p-10 md:p-14 text-center"
                   style={{
@@ -583,7 +609,7 @@ const removeMut = useMutation({
                 </div>
               )}
 
-              {!isLoading && roadmaps.length > 0 && (
+              {!isLoading && !roadmapsError && roadmaps.length > 0 && (
                 <div className="mt-6 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
                   {filtered.map((r, i) => {
                     const progress = (r.progress ?? {}) as Record<
@@ -705,9 +731,16 @@ const removeMut = useMutation({
                           </div>
                           <div
                             className="relative mt-4 h-1.5 rounded-full overflow-hidden"
+                            role="progressbar"
+                            aria-label={`Roadmap progress: ${r.title}`}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-valuenow={pct}
+                            aria-valuetext={`${pct}% complete, ${done} of ${total} topics`}
                             style={{ background: "rgba(255,255,255,0.06)" }}
                           >
                             <div
+                              aria-hidden="true"
                               className="h-full transition-all"
                               style={{
                                 width: `${pct}%`,
@@ -726,6 +759,25 @@ const removeMut = useMutation({
                   })}
                 </div>
               )}
+
+              {!isLoading &&
+                !roadmapsError &&
+                roadmaps.length > 0 &&
+                filtered.length === 0 && (
+                  <div
+                    role="status"
+                    className="mt-6 rounded-2xl border border-slate-700/60 bg-[#101a29] p-5 text-sm"
+                  >
+                    <p>No roadmaps match "{query}".</p>
+                    <button
+                      type="button"
+                      className="mt-3 rounded-lg px-3 py-2 text-teal-200 underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-300"
+                      onClick={() => setQuery("")}
+                    >
+                      Clear search
+                    </button>
+                  </div>
+                )}
             </section>
             {roadmaps.length > 0 && (
               <>
